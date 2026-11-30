@@ -11,9 +11,12 @@
 - Model support for gpt-6-luna and gpt-6.1-sol
 - LLama Guard can now be configured as content filter for AI Core
 
+### Changed
+
+- AI Core input filtering now runs in the main model request, scoped to new user and tool messages, without a preflight LLM call
+
 ### Fixed
 
-- Content filtering preflight LLM calls now use mistral-small instead of gpt-4o-mini
 - Remote A2A connections now authenticate when fetching agent cards
 - MCP authentication works with forwardAuthToken
 
