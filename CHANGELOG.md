@@ -4,16 +4,38 @@
 - The format is based on [Keep a Changelog](https://keepachangelog.com/).
 - This project adheres to [Semantic Versioning](https://semver.org/).
 
-## Version 0.9.11 - Unreleased
+## Version 0.9.12 - Unreleased
+
+### Added
+
+- Model support for gpt-6-luna and gpt-6.1-sol
+- LLama Guard can now be configured as content filter for AI Core
+
+### Changed
+
+- AI Core input filtering now runs in the main model request, scoped to new user and tool messages, without a preflight LLM call
 
 ### Fixed
 
-- Remote MCP discovery failures now log a warning and exclude the unavailable server's tools instead of failing the agent request
+- Remote A2A connections now authenticate when fetching agent cards
+- MCP authentication works with forwardAuthToken
+
+## Version 0.9.11 - 2026-11-06
+
+### Added
+
+- Register A2A agent card compile target, compatible with ORD plugin
 
 ### Removed
 
 - OpenTelemetry v1 support is dropped
 - Removed the `cds.agents.streaming` configuration since langchain graphs always have the stream method
+- Dropped support for `@agent.card`, in favor of `AGENT.md` autodiscovery and `@agent.directory`
+
+### Fixed
+
+- Remote MCP discovery failures now log a warning and exclude the unavailable server's tools instead of failing the agent request
+- Fixed human in the loop rejection
 
 ## Version 0.9.10 - 2026-10-26
 
