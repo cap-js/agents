@@ -15,6 +15,11 @@
 
 - AI Core input filtering now runs in the main model request, scoped to new user and tool messages, without a preflight LLM call
 
+### Fixed
+
+- Remote A2A connections now authenticate when fetching agent cards
+- MCP authentication works with forwardAuthToken
+
 ## Version 0.9.11 - 2026-11-06
 
 ### Added
