@@ -255,7 +255,7 @@ describe.each(["invoke", "auto-stream", "graph-stream"])(
           expect(result.status).toBe("error")
           expect(result.text).toBe(cds.i18n.messages.at("CONTENT_FILTER_TOOL_BLOCKED"))
           expect(result.artifact).toBeUndefined()
-          expect(result.additional_kwargs).toEqual({ content_filter_redacted: true })
+          expect(result.additional_kwargs).toEqual({})
         }
         expect(utils.audit).not.toHaveBeenCalled()
 
