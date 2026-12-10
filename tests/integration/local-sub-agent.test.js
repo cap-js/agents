@@ -28,15 +28,15 @@ describe("@cap-js/agents - local (in-process) subagent wiring", () => {
     const tools = await srv.send("buildTools")
     const names = new Set(tools.map((t) => t.name))
     expect(
-      names.has("activityservice"),
-      `expected 'activityservice' local subagent tool — got: ${[...names].sort().join(", ")}`,
+      names.has("ActivityService"),
+      `expected 'ActivityService' local subagent tool — got: ${[...names].sort().join(", ")}`,
     ).toBe(true)
   })
 
   it("the local subagent tool description reflects the peer agent card", async () => {
     const srv = cds.services.HotelService
     const tools = await srv.send("buildTools")
-    const activityTool = tools.find((t) => t.name === "activityservice")
+    const activityTool = tools.find((t) => t.name === "ActivityService")
     expect(activityTool?.description?.length > 0).toBe(true)
     expect(activityTool.description).toMatch(/activit/i)
   })
@@ -44,8 +44,8 @@ describe("@cap-js/agents - local (in-process) subagent wiring", () => {
   it("invoking the local subagent tool drives the peer graph and returns a string", async () => {
     const srv = cds.services.HotelService
     const tools = await srv.send("buildTools")
-    const activityTool = tools.find((t) => t.name === "activityservice")
-    expect(activityTool, "activityservice tool must be present").toBeTruthy()
+    const activityTool = tools.find((t) => t.name === "ActivityService")
+    expect(activityTool, "ActivityService tool must be present").toBeTruthy()
 
     // Mock LLM executor in dev mode returns a deterministic response — we only
     // assert the local invocation completes and yields a non-empty string.

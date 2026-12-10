@@ -131,9 +131,9 @@ describe("@cap-js/agents - Declarative MCP + SubAgent wiring (travel sample)", (
     // DestinationGuideService is a local-only @mcp service in the same CDS
     // model as TravelAgentService, with no cds.requires credentials.
     describe("local MCP tool wiring (DestinationGuideService, in-process)", () => {
-      const PREFIX = "destinationguideservice_"
+      const PREFIX = "DestinationGuideService_"
 
-      it("local MCP tools carry the destinationguideservice_ prefix", () => {
+      it("local MCP tools carry the DestinationGuideService_ prefix", () => {
         const localTools = tools.filter((t) => t.name?.startsWith(PREFIX))
         expect(
           localTools.length > 0,
@@ -141,7 +141,7 @@ describe("@cap-js/agents - Declarative MCP + SubAgent wiring (travel sample)", (
         ).toBe(true)
       })
 
-      it("exposes destinationguideservice_describe and destinationguideservice_query", () => {
+      it("exposes DestinationGuideService_describe and DestinationGuideService_query", () => {
         const names = new Set(tools.filter((t) => t.name).map((t) => t.name))
         expect(
           names.has(`${PREFIX}describe`),
@@ -160,7 +160,7 @@ describe("@cap-js/agents - Declarative MCP + SubAgent wiring (travel sample)", (
   // They are not present in the buildTools array; we exercise them by running a full
   // agent graph with a fake model that calls the specific tool exactly once.
 
-  describe("MCP tool invocation (flightsservice tools against real xflights)", () => {
+  describe("MCP tool invocation (FlightsService tools against real xflights)", () => {
     async function invokeViaGraph(toolName, toolArgs) {
       const { createAgent } = await import("langchain")
       const { BaseChatModel } = await import("@langchain/core/language_models/chat_models")
@@ -215,14 +215,14 @@ describe("@cap-js/agents - Declarative MCP + SubAgent wiring (travel sample)", (
         ]),
       )
 
-      const msg = await invokeViaGraph("flightsservice_query", { cql: "SELECT * FROM Airports" })
+      const msg = await invokeViaGraph("FlightsService_query", { cql: "SELECT * FROM Airports" })
       expect(msg, "working MCP tools must remain callable after another server fails").toBeTruthy()
       expect(extractText(msg.content)).toMatch(/FRA|JFK|Frankfurt|New York|Airport/i)
     })
 
-    it("flightsservice_query returns real airport data from xflights SQLite", async () => {
-      const msg = await invokeViaGraph("flightsservice_query", { cql: "SELECT * FROM Airports" })
-      expect(msg, "expected a ToolMessage for flightsservice_query").toBeTruthy()
+    it("FlightsService_query returns real airport data from xflights SQLite", async () => {
+      const msg = await invokeViaGraph("FlightsService_query", { cql: "SELECT * FROM Airports" })
+      expect(msg, "expected a ToolMessage for FlightsService_query").toBeTruthy()
       const result = extractText(msg.content)
       expect(
         result && result.length > 0,
@@ -231,9 +231,9 @@ describe("@cap-js/agents - Declarative MCP + SubAgent wiring (travel sample)", (
       expect(result).toMatch(/FRA|JFK|Frankfurt|New York|Airport/i)
     })
 
-    it("flightsservice_describe returns schema information for the Flights entity", async () => {
-      const msg = await invokeViaGraph("flightsservice_describe", { entity: "Flights" })
-      expect(msg, "expected a ToolMessage for flightsservice_describe").toBeTruthy()
+    it("FlightsService_describe returns schema information for the Flights entity", async () => {
+      const msg = await invokeViaGraph("FlightsService_describe", { entity: "Flights" })
+      expect(msg, "expected a ToolMessage for FlightsService_describe").toBeTruthy()
       const result = extractText(msg.content)
       expect(
         result && result.length > 0,
@@ -242,11 +242,11 @@ describe("@cap-js/agents - Declarative MCP + SubAgent wiring (travel sample)", (
       expect(result).toMatch(/date|price|flight|ID/i)
     })
 
-    it("destinationguideservice_query returns real seed data from the local Destinations entity", async () => {
+    it("DestinationGuideService_query returns real seed data from the local Destinations entity", async () => {
       const srv = cds.services.TravelAgentService
       const tools = await srv.send("buildTools")
-      const queryTool = tools.find((t) => t.name === "destinationguideservice_query")
-      expect(queryTool, "destinationguideservice_query tool must be present").toBeTruthy()
+      const queryTool = tools.find((t) => t.name === "DestinationGuideService_query")
+      expect(queryTool, "DestinationGuideService_query tool must be present").toBeTruthy()
 
       const raw = await queryTool.invoke({
         cql: "SELECT from DestinationGuideService.Destinations",
@@ -259,11 +259,11 @@ describe("@cap-js/agents - Declarative MCP + SubAgent wiring (travel sample)", (
       expect(result).toMatch(/FRA|JFK|Frankfurt|New York/)
     })
 
-    it("destinationguideservice_describe returns schema information for the local Destinations entity", async () => {
+    it("DestinationGuideService_describe returns schema information for the local Destinations entity", async () => {
       const srv = cds.services.TravelAgentService
       const tools = await srv.send("buildTools")
-      const describeTool = tools.find((t) => t.name === "destinationguideservice_describe")
-      expect(describeTool, "destinationguideservice_describe tool must be present").toBeTruthy()
+      const describeTool = tools.find((t) => t.name === "DestinationGuideService_describe")
+      expect(describeTool, "DestinationGuideService_describe tool must be present").toBeTruthy()
 
       const raw = await describeTool.invoke({ entity: "Destinations" })
       const result = extractText(raw)
@@ -294,8 +294,8 @@ describe("@cap-js/agents - Declarative MCP + SubAgent wiring (travel sample)", (
 
       bindTools(boundTools) {
         expect(
-          boundTools.some((candidate) => candidate.name === "hotelservice"),
-          `expected hotelservice among bound tools, got: ${boundTools.map((t) => t.name).join(", ")}`,
+          boundTools.some((candidate) => candidate.name === "HotelService"),
+          `expected HotelService among bound tools, got: ${boundTools.map((t) => t.name).join(", ")}`,
         ).toBe(true)
         return this
       }
@@ -311,7 +311,7 @@ describe("@cap-js/agents - Declarative MCP + SubAgent wiring (travel sample)", (
                   tool_calls: [
                     {
                       id: "hotel-call",
-                      name: "hotelservice",
+                      name: "HotelService",
                       args: { message: "Find hotels in Paris" },
                     },
                   ],
@@ -329,7 +329,7 @@ describe("@cap-js/agents - Declarative MCP + SubAgent wiring (travel sample)", (
       agent.invoke({ messages: [new HumanMessage("Find hotels in Paris")] }),
     )
     const hotelResult = result.messages.find(
-      (message) => ToolMessage.isInstance(message) && message.name === "hotelservice",
+      (message) => ToolMessage.isInstance(message) && message.name === "HotelService",
     )
 
     expect(modelCalls).toBe(2)
