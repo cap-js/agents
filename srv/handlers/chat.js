@@ -1,4 +1,5 @@
 import cds from "@sap/cds"
+import { HumanMessage } from "@langchain/core/messages"
 import { startCollection } from "../../lib/eval/span-collector.js"
 import { metricsFromSpans } from "../../lib/eval/metrics.js"
 import { getActiveRunState, logMlflowMetricsForResult } from "../../lib/eval/eval-run.js"
@@ -229,20 +230,8 @@ export function registerChat(srv) {
     if (includeDetails) {
       const allMessages = eventBus._graphResult?.messages ?? []
 
-      // Find last HumanMessage whose text matches current query; return from there.
-      const queryText = String(query)
-      let turnStart = 0
-      for (let i = allMessages.length - 1; i >= 0; i--) {
-        const m = allMessages[i]
-        if (m.getType?.() === "human" || m._getType?.() === "human" || m.type === "human") {
-          const content = typeof m.content === "string" ? m.content : (m.content?.[0]?.text ?? "")
-          if (content.startsWith(queryText) || queryText.startsWith(content.trim())) {
-            turnStart = i
-            break
-          }
-        }
-      }
-      const messages = allMessages.slice(turnStart)
+      const turnStart = allMessages.findLastIndex(HumanMessage.isInstance)
+      const messages = allMessages.slice(Math.max(turnStart, 0))
       const toolCalls = toolCallsFromMessages(messages)
 
       const allSpans = collection.collect()
