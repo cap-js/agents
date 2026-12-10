@@ -8,6 +8,7 @@
 
 ### Added
 
+- MCP Apps UI resources from connected HTTP or stdio MCP servers are rendered in the chat preview
 - Model support for gpt-6-luna and gpt-6.1-sol
 - LLama Guard can now be configured as content filter for AI Core
 

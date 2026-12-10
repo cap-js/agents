@@ -1026,6 +1026,15 @@ class GraphExecutor {
         this._taskTenants.delete(taskId)
         metrics.concurrentExecutions.add(-1, mAttrs)
 
+        if (cds.context._mcpClients?.size) {
+          try {
+            const { closeMcpClients } = await import("./mcp-tools.js")
+            await closeMcpClients()
+          } catch (err) {
+            LOG.debug("MCP client cleanup failed", err?.message ?? err)
+          }
+        }
+
         // Update task record with usage data (non-blocking, best effort)
         // When result is undefined (quota exceeded, timeout, abort), recover
         // messages from the checkpoint for usage tracking.

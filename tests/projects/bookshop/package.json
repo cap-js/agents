@@ -67,6 +67,19 @@
         "tracing": false,
         "metrics": false
       },
+      "systemMonitor": {
+        "kind": "mcp",
+        "credentials": {
+          "command": "npx",
+          "args": [
+            "-y",
+            "--silent",
+            "--registry=https://registry.npmjs.org/",
+            "@modelcontextprotocol/server-system-monitor",
+            "--stdio"
+          ]
+        }
+      },
       "[test]": {
         "aicoreMissingCredentialsFilterOn": {
           "kind": "aicore",
