@@ -550,8 +550,8 @@ class GraphExecutor {
           callbacks: [
             {
               awaitHandlers: true,
-              handleToolStart(_tool, _input, _runId, _parentRunId, _tags, _metadata, name) {
-                toolCalls.push(name)
+              handleToolStart(tool, _input, _runId, _parentRunId, _tags, _metadata, name) {
+                toolCalls.push(name ?? tool.name)
               },
               handleLLMEnd(output) {
                 for (const generation of output.generations.flat()) {
