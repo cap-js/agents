@@ -1,0 +1,25 @@
+{
+  "name": "remote-hitl-test",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "@cap-js/agents": "file:../../..",
+    "@cap-js/mcp": "^1.5",
+    "@cap-js/sqlite": "^3",
+    "@sap/cds": "^10.2.2"
+  },
+  "cds": {
+    "requires": {
+      "db": {
+        "kind": "sqlite",
+        "credentials": {
+          "url": ":memory:"
+        }
+      },
+      "llm": "llm-mock"
+    },
+    "mcp": {
+      "autowire": false
+    }
+  }
+}
