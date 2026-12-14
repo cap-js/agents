@@ -355,12 +355,19 @@ describe("@cap-js/agents - Quota enforcement", () => {
           },
         })
       const first = await send()
-      const res = await send(first.data.result.contextId)
+      const second = await send(first.data.result.contextId)
 
       await new Promise((r) => setTimeout(r, 200))
 
-      const row = await SELECT.one.from("cap.agent.Tasks").where({ taskId: res.data.result.id })
-      expect(Number(row.usageLlmTokens)).toBe(100)
+      const firstTask = await SELECT.one
+        .from("cap.agent.Tasks")
+        .where({ taskId: first.data.result.id })
+      expect(Number(firstTask.usageLlmTokens)).toBe(100)
+
+      const secondTask = await SELECT.one
+        .from("cap.agent.Tasks")
+        .where({ taskId: second.data.result.id })
+      expect(Number(secondTask.usageLlmTokens)).toBe(100)
     })
   })
 
