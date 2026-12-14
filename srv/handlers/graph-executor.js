@@ -536,7 +536,7 @@ class GraphExecutor {
       }
 
       const usageMessages = []
-      let toolCalls = 0
+      const toolCalls = []
       let result
       try {
         const extraConfig = this._configMapper ? await this._configMapper(requestContext) : {}
@@ -550,8 +550,8 @@ class GraphExecutor {
           callbacks: [
             {
               awaitHandlers: true,
-              handleToolStart() {
-                toolCalls++
+              handleToolStart(_tool, _input, _runId, _parentRunId, _tags, _metadata, name) {
+                toolCalls.push(name)
               },
               handleLLMEnd(output) {
                 for (const generation of output.generations.flat()) {
@@ -667,7 +667,7 @@ class GraphExecutor {
             service: serviceName,
             duration,
             tokenUsage: usageData,
-            toolCalls: toolCallsShortened(result.messages),
+            toolCalls,
             task: requestContext.task,
           },
         })
@@ -1048,7 +1048,7 @@ class GraphExecutor {
             const updates = { agentService: serviceName }
             const { total_tokens } = aggregateUsageData(usageMessages)
             if (total_tokens > 0) updates.usageLlmTokens = { "+=": total_tokens }
-            if (toolCalls > 0) updates.usageToolCalls = { "+=": toolCalls }
+            if (toolCalls.length) updates.usageToolCalls = { "+=": toolCalls.length }
             await UPDATE("cap.agent.Tasks").where({ taskId }).with(updates)
           } catch (err) {
             LOG.debug("usage update failed", { conversation: short(contextId), error: err.message })
@@ -1124,14 +1124,4 @@ function aggregateUsageData(messages) {
       result.context_tokens = innerRes.input_tokens + (innerRes.output_tokens || 0)
   }
   return result
-}
-
-/**
- * @param {[import('@langchain/core/messages').Message]} messages
- */
-function toolCallsShortened(messages) {
-  return messages.reduce((acc, val) => {
-    if (val.type === "tool") acc.push(val.name)
-    return acc
-  }, [])
 }
