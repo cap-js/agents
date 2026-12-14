@@ -8,7 +8,7 @@
 
 ### Fixed
 
-- Count LLM tokens per task execution instead of re-counting previous conversation turns, while preserving usage across interrupted task resumes
+- Task usage (`usageLlmTokens`, `usageToolCalls`) no longer re-counts earlier tasks of the same conversation
 
 ## Version 0.9.11 - 2026-11-06
 

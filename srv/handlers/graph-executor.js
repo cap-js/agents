@@ -537,6 +537,7 @@ class GraphExecutor {
 
       let usageData
       const usageMessages = []
+      let toolCalls = 0
       let result
       try {
         const extraConfig = this._configMapper ? await this._configMapper(requestContext) : {}
@@ -546,8 +547,13 @@ class GraphExecutor {
         const config = {
           // Prefer limit at construction time, then cds.env then defaults (standard langchain -> 25, deepagent -> 10_000).
           recursionLimit: this._recursionLimit || cds.env.agents.recursionLimit || undefined,
+          // Usage of this execution only — conversation history may contain earlier tasks.
           callbacks: [
             {
+              awaitHandlers: true,
+              handleToolStart() {
+                toolCalls++
+              },
               handleLLMEnd(output) {
                 for (const generation of output.generations.flat()) {
                   if (generation.message?.usage_metadata) {
@@ -1036,37 +1042,14 @@ class GraphExecutor {
         this._taskTenants.delete(taskId)
         metrics.concurrentExecutions.add(-1, mAttrs)
 
-        // Update task record with usage data (non-blocking, best effort)
-        // Token usage comes from this execution's model callbacks, not conversation
-        // history. Checkpoint recovery is still needed for the tool-call count.
-        const graph = this._graph
+        // Update task record with usage data (non-blocking, best effort).
+        // Increment, so a resumed task keeps usage recorded before its interrupt.
         cds.spawn(async () => {
           try {
-            let messages = result?.messages
-            if (!messages && graph?.checkpointer) {
-              try {
-                const thread_id = `${serviceName}:${contextId}`
-                let cp = await graph.checkpointer.getTuple({ configurable: { thread_id } })
-                if (!cp?.checkpoint?.channel_values && graph.checkpointer.latestNamespace) {
-                  const ns = await graph.checkpointer.latestNamespace(thread_id)
-                  if (ns) {
-                    cp = await graph.checkpointer.getTuple({
-                      configurable: { thread_id, checkpoint_ns: ns },
-                    })
-                  }
-                }
-                messages = cp?.checkpoint?.channel_values?.messages
-              } catch {
-                /* best-effort */
-              }
-            }
             const updates = { agentService: serviceName }
-            const consumed = usageData ?? aggregateUsageData(usageMessages)
-            if (consumed.total_tokens > 0) {
-              // A resumed task keeps usage recorded before its interrupt.
-              updates.usageLlmTokens = { "+=": consumed.total_tokens }
-            }
-            if (messages) updates.usageToolCalls = totalToolCalls(messages)
+            const { total_tokens } = aggregateUsageData(usageMessages)
+            if (total_tokens > 0) updates.usageLlmTokens = { "+=": total_tokens }
+            if (toolCalls > 0) updates.usageToolCalls = { "+=": toolCalls }
             await UPDATE("cap.agent.Tasks").where({ taskId }).with(updates)
           } catch (err) {
             LOG.debug("usage update failed", { conversation: short(contextId), error: err.message })
@@ -1142,16 +1125,6 @@ function aggregateUsageData(messages) {
       result.context_tokens = innerRes.input_tokens + (innerRes.output_tokens || 0)
   }
   return result
-}
-
-/**
- * @param {[import('@langchain/core/messages').Message]} messages
- */
-function totalToolCalls(messages) {
-  return messages.reduce((acc, val) => {
-    if (val.type === "tool") acc++
-    return acc
-  }, 0)
 }
 
 /**

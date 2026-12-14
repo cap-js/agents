@@ -337,6 +337,31 @@ describe("@cap-js/agents - Quota enforcement", () => {
         `expected usageToolCalls >= 1, got ${row.usageToolCalls}`,
       ).toBeTruthy()
     })
+
+    it("should not re-count earlier tasks of the same conversation", async () => {
+      const send = (contextId) =>
+        POST("/a2a/looping/", {
+          jsonrpc: "2.0",
+          id: 1,
+          method: "message/send",
+          params: {
+            message: {
+              kind: "message",
+              messageId: cds.utils.uuid(),
+              role: "user",
+              parts: [{ kind: "text", text: "single response" }],
+              contextId,
+            },
+          },
+        })
+      const first = await send()
+      const res = await send(first.data.result.contextId)
+
+      await new Promise((r) => setTimeout(r, 200))
+
+      const row = await SELECT.one.from("cap.agent.Tasks").where({ taskId: res.data.result.id })
+      expect(Number(row.usageLlmTokens)).toBe(100)
+    })
   })
 
   describe("active_users metric", () => {
