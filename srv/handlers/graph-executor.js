@@ -535,7 +535,6 @@ class GraphExecutor {
         }
       }
 
-      let usageData
       const usageMessages = []
       let toolCalls = 0
       let result
@@ -605,7 +604,7 @@ class GraphExecutor {
           )
           result = streamed.state
         }
-        usageData = aggregateUsageData(usageMessages)
+        const usageData = aggregateUsageData(usageMessages)
 
         const duration = ((Date.now() - t0) / 1000).toFixed(1) + "s"
         if (requiresHitl(result)) {
@@ -898,7 +897,7 @@ class GraphExecutor {
         }
 
         const usageMeta =
-          usageData?.total_tokens > 0 ? { "sap.cds.agents.token-usage": usageData } : undefined
+          usageData.total_tokens > 0 ? { "sap.cds.agents.token-usage": usageData } : undefined
         eventBus.publish({
           kind: "status-update",
           taskId,
