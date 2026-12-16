@@ -137,7 +137,6 @@
           "cloud.sap"
         ]
       },
-      "persistAllCheckpointWrites": false,
       "activeUsersInterval": "24h",
       "circuitBreaker": {
         "errorThresholdPercentage": 50,
