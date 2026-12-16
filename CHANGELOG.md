@@ -20,6 +20,7 @@
 - Remote A2A connections now authenticate when fetching agent cards
 - MCP authentication works with forwardAuthToken
 - `@agent.hitl` is now also considered for connected services
+- Task usage (`usageLlmTokens`, `usageToolCalls`) no longer re-counts earlier tasks of the same conversation
 
 ## Version 0.9.11 - 2026-11-06
 
