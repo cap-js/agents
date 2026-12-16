@@ -4,6 +4,7 @@ import { fakeModel } from "@langchain/core/testing"
 import { decode } from "@toon-format/toon"
 import createHelpers from "../utils/helpers.js"
 import { startServer, stopServer, registerCleanupHandlers } from "../utils/servers.js"
+import { toolName } from "../../lib/utils/utils.js"
 import { buildMcpToolsFromConnection } from "../../srv/handlers/mcp-tools.js"
 
 // Boot the bookshop test app — CatalogService.submitOrder is annotated @agent.hitl,
@@ -73,7 +74,13 @@ describe("@agent.hitl tool wiring (non-hybrid)", () => {
     const srv = service()
     const model = fakeModel()
       .respondWithTools([
-        { name: "call", args: { action: "submitOrder", parameters: { book: 201, quantity: 1 } } },
+        {
+          name: "call",
+          args: {
+            action: "submitOrder",
+            parameters: { book: 201, quantity: 1 },
+          },
+        },
       ])
       .respond(new AIMessage("Order declined."))
     srv.prepend((s) => s.on("buildModel", () => model))
@@ -104,6 +111,60 @@ describe("@agent.hitl tool wiring (non-hybrid)", () => {
     })
     expect(interruptOn.submitOrder).toBeDefined()
     expect(interruptOn.getStock).toBeUndefined()
+  })
+})
+
+describe("@agent.hitl for connected-service placeholders", () => {
+  // toolName() lowercases and truncates to 60 chars, so the gate must not derive the
+  // action name from the tool name.
+  it("gates actions whose prefixed tool name is lowercased and truncated", () => {
+    const action = "SubmitPurchaseOrderForApprovalWithAnExtremelyLongActionName"
+    const serviceName = "my.long.namespace.OrderManagementService"
+    const name = toolName(`${serviceName}_${action}`)
+    expect(name.length).toBe(60)
+    expect(name).not.toContain(action)
+    cds.services[serviceName] = {
+      actions: { [action]: { "@agent.hitl": true }, plain: {} },
+    }
+    try {
+      const interruptOn = buildHitlInterruptMap({ actions: {} }, [
+        { serviceName, _dynamicTools: async () => [] },
+      ])
+      expect(Object.keys(interruptOn).sort()).toEqual(
+        [name, toolName(`${serviceName}_call`)].sort(),
+      )
+      expect(interruptOn[name].when).toBeUndefined()
+    } finally {
+      delete cds.services[serviceName]
+    }
+  })
+
+  it("gates local prefixed tools, which keep the action's case", () => {
+    cds.services.Svc = { actions: { submitOrder: { "@agent.hitl": true }, getStock: {} } }
+    try {
+      const prefix = toolName("Svc_")
+      const interruptOn = buildHitlInterruptMap({ actions: {} }, [
+        { name: `${prefix}submitOrder`, metadata: { serviceName: "Svc" } },
+        { name: `${prefix}getStock`, metadata: { serviceName: "Svc" } },
+        { name: `${prefix}call`, metadata: { serviceName: "Svc" } },
+      ])
+      expect(Object.keys(interruptOn).sort()).toEqual([`${prefix}call`, `${prefix}submitOrder`])
+    } finally {
+      delete cds.services.Svc
+    }
+  })
+
+  it("does not gate A2A sub-agent tools by an accidental name match", () => {
+    cds.services.SomeService = { actions: { agent: { "@agent.hitl": true } } }
+    try {
+      const subAgent = {
+        name: "some_agent",
+        metadata: { serviceName: "SomeService", kind: "agent" },
+      }
+      expect(buildHitlInterruptMap({ actions: {} }, [subAgent])).toEqual({})
+    } finally {
+      delete cds.services.SomeService
+    }
   })
 })
 
@@ -143,7 +204,9 @@ describe("remote MCP HITL through the agent API", () => {
         remoteServer = await startServer(PROJECT, 0, "HITL remote catalog", {
           env: {
             CDS_CONFIG: JSON.stringify({
-              requires: { db: { kind: "sqlite", credentials: { url: ":memory:" } } },
+              requires: {
+                db: { kind: "sqlite", credentials: { url: ":memory:" } },
+              },
               mcp: { autowire: false, per_action_tool: perAction },
             }),
           },
@@ -156,7 +219,7 @@ describe("remote MCP HITL through the agent API", () => {
         const tools = [await buildMcpToolsFromConnection("CatalogService")]
         const quantity = 2
         const call = (action, parameters) => ({
-          name: perAction ? `CatalogService_${action}` : "CatalogService_call",
+          name: toolName(perAction ? `CatalogService_${action}` : "CatalogService_call"),
           args: perAction ? parameters : { action, parameters },
         })
         const echoToolResult = (messages) => new AIMessage(messages.at(-1).content)

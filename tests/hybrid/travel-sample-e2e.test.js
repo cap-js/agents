@@ -165,24 +165,24 @@ describe("Travel Sample E2E", () => {
     ).toBeTruthy()
 
     expect(
-      toolNames.has("HotelService"),
-      `expected 'HotelService' tool call (leisure-services A2A). Recorded tools: ${[...toolNames].sort().join(", ")}`,
+      toolNames.has("hotelservice"),
+      `expected 'hotelservice' tool call (leisure-services A2A). Recorded tools: ${[...toolNames].sort().join(", ")}`,
     ).toBeTruthy()
     expect(
-      toolNames.has("ActivityService"),
-      `expected 'ActivityService' tool call (leisure-services A2A). Recorded tools: ${[...toolNames].sort().join(", ")}`,
+      toolNames.has("activityservice"),
+      `expected 'activityservice' tool call (leisure-services A2A). Recorded tools: ${[...toolNames].sort().join(", ")}`,
     ).toBeTruthy()
 
     const mcpToolUsed = [
-      "FlightsService_describe",
-      "FlightsService_query",
-      "FlightsService_bookFlight",
-      "FlightsService_cancelFlight",
-      "FlightsService_call",
+      "flightsservice_describe",
+      "flightsservice_query",
+      "flightsservice_bookFlight",
+      "flightsservice_cancelFlight",
+      "flightsservice_call",
     ].some((n) => toolNames.has(n))
     expect(
       mcpToolUsed,
-      `expected at least one xflights MCP tool call (FlightsService_describe/query/bookFlight/cancelFlight). Recorded tools: ${[...toolNames].sort().join(", ")}`,
+      `expected at least one xflights MCP tool call (flightsservice_describe/query/bookFlight/cancelFlight). Recorded tools: ${[...toolNames].sort().join(", ")}`,
     ).toBeTruthy()
   })
 })

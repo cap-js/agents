@@ -1231,8 +1231,8 @@ describe("pseudonymization — remote MCP tool name prefix", () => {
     cds.context["agent.masking.tools"] = true
     cds.context._dynamicTools = {
       CatalogService: [
-        { name: "CatalogService_query", metadata: { serviceName: "CatalogService" } },
-        { name: "CatalogService_findAuthor", metadata: { serviceName: "CatalogService" } },
+        { name: "catalogservice_query", metadata: { serviceName: "CatalogService" } },
+        { name: "catalogservice_findauthor", metadata: { serviceName: "CatalogService" } },
       ],
     }
     // Create session directly — unit tests have no checkpointer.
@@ -1244,14 +1244,14 @@ describe("pseudonymization — remote MCP tool name prefix", () => {
     if (cds.context) cds.context["agent.pseudonyms"] = undefined
   })
 
-  it("prefixed query tool 'CatalogService_query' is pseudonymized after fix", async () => {
+  it("prefixed query tool 'catalogservice_query' is pseudonymized after fix", async () => {
     const { mw } = await setupRemoteMcpContext()
     const rawContent = encode({
       data: [{ ID: 1, name: "Emily Brontë", placeOfBirth: "Thornton" }],
     })
     const request = {
       toolCall: {
-        name: "CatalogService_query",
+        name: "catalogservice_query",
         id: "tc1",
         args: { cql: "SELECT ID, name, placeOfBirth FROM CatalogService.Authors" },
       },
@@ -1260,21 +1260,21 @@ describe("pseudonymization — remote MCP tool name prefix", () => {
     const result = await mw.wrapToolCall(
       request,
       async () =>
-        new ToolMessage({ content: rawContent, tool_call_id: "tc1", name: "CatalogService_query" }),
+        new ToolMessage({ content: rawContent, tool_call_id: "tc1", name: "catalogservice_query" }),
     )
     expect(getContent(result)).not.toContain("Emily Brontë")
     expect(getContent(result)).toMatch(/name-[0-9a-f]{16}/)
     expect(getContent(result)).toMatch(/placeOfBirth-[0-9a-f]{16}/)
   })
 
-  it("prefixed action 'CatalogService_findAuthor' is pseudonymized after fix", async () => {
+  it("prefixed action 'catalogservice_findauthor' is pseudonymized after fix", async () => {
     const { mw } = await setupRemoteMcpContext()
     const rawContent = encode({
       data: { name: "Emily Brontë", dateOfBirth: "1818-07-30" },
     })
     const request = {
       toolCall: {
-        name: "CatalogService_findAuthor",
+        name: "catalogservice_findauthor",
         id: "tc1",
         args: { searchTerm: "Emily" },
       },
@@ -1286,7 +1286,7 @@ describe("pseudonymization — remote MCP tool name prefix", () => {
         new ToolMessage({
           content: rawContent,
           tool_call_id: "tc1",
-          name: "CatalogService_findAuthor",
+          name: "catalogservice_findauthor",
         }),
     )
     expect(getContent(result)).not.toContain("Emily Brontë")
