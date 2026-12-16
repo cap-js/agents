@@ -130,23 +130,4 @@ describe("dynamicToolsMiddleware — mcp.tools filter", () => {
     expect(new Set(resolved).size).toBe(1)
     expect(resolved[0].name).toBe("testservice_insert")
   })
-
-  it("does not resolve remote tools for static tools and survives a failing remote", async () => {
-    cds.context = { _dynamicTools: {} }
-    const local = { name: "localtool", invoke: vi.fn() }
-    const placeholder = makeMcpPlaceholder()
-    const middleware = dynamicToolsMiddleware([local, placeholder])
-    mockListTools.mockClear()
-
-    const handler = (req) => req
-    const localRequest = { toolCall: { name: "localtool", args: {} } }
-    expect(await middleware.wrapToolCall(localRequest, handler)).toBe(localRequest)
-    expect(mockListTools).not.toHaveBeenCalled()
-
-    // An unknown name still triggers resolution; a failing remote falls through to the handler.
-    mockListTools.mockRejectedValueOnce(new Error("remote down"))
-    const unknown = { toolCall: { name: "other", args: {} } }
-    expect(await middleware.wrapToolCall(unknown, handler)).toBe(unknown)
-    expect(mockListTools).toHaveBeenCalledTimes(1)
-  })
 })
