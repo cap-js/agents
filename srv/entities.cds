@@ -72,6 +72,7 @@ entity Checkpoints : managed {
                                on parent.checkpoint_id = parent_checkpoint_id;
       checkpoint           : LargeString;
       metadata             : LargeString;
+      value_channels       : String;
       writes               : Composition of many CheckpointWrites
                                on  writes.thread_id     = thread_id
                                and writes.checkpoint_ns = checkpoint_ns

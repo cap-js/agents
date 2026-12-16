@@ -6,6 +6,7 @@ import { mlflowAttrs, mlflowTraceAttrs, setSpanAttrs } from "../../lib/telemetry
 import { setSpanError } from "../../lib/telemetry/tracing.js"
 import { CdsFileStore } from "../../lib/protocol/persistence/file-store.js"
 import { formatFileSize, sanitizeFilename } from "../../lib/agents/tools.js"
+import { readGraphState } from "../../lib/agents/graph-state.js"
 import { convertUsageData } from "../../lib/telemetry/chat-tracing.js"
 import { resolvePseudonyms } from "../../lib/masking/index.js"
 import { pseudonymizeUserMessage } from "../../lib/masking/unstructured/index.js"
@@ -315,21 +316,11 @@ class GraphExecutor {
     // ephemeral signal that may already be cleared from channel_values.
     if (this._graph?.checkpointer) {
       try {
-        const thread_id = config.configurable?.thread_id
-        let cp = await this._graph.checkpointer.getTuple({ configurable: { thread_id } })
-        if (!cp?.checkpoint?.channel_values && this._graph.checkpointer.latestNamespace) {
-          const ns = await this._graph.checkpointer.latestNamespace(thread_id)
-          if (ns) {
-            cp = await this._graph.checkpointer.getTuple({
-              configurable: { thread_id, checkpoint_ns: ns },
-            })
-          }
-        }
-        const channelValues = cp?.checkpoint?.channel_values
-        if (channelValues) {
+        const values = await readGraphState(this._graph, config.configurable?.thread_id)
+        if (values) {
           const interrupt = finalState?.__interrupt__
           finalState = {
-            ...channelValues,
+            ...values,
             ...(interrupt !== undefined && { __interrupt__: interrupt }),
           }
         }
@@ -353,6 +344,7 @@ class GraphExecutor {
         serviceName,
         reason,
         checkpointer: this._graph?.checkpointer,
+        graph: this._graph,
         getModel: () => this._srv.send("buildModel"),
       }),
     )
