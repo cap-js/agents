@@ -128,12 +128,18 @@ describe("remote MCP HITL through the agent API", () => {
       endpoint: "action-requires",
     },
   ])(
-    "reads stock, pauses submitOrder, and executes after approval with $mode",
+    "requires approval for remote orders without a local service instance with $mode",
     async ({ perAction, service, endpoint }) => {
       const srv = cds.services[service]
       const previous = cds.requires.CatalogService
+      const localCatalog = cds.services.CatalogService
       let dispatch
       try {
+        // Keep the existing contract, but remove its runtime service to match
+        // a consumer that only imports the remote CatalogService model.
+        delete cds.services.CatalogService
+        expect(cds.services.CatalogService).toBeUndefined()
+        expect(srv.model.definitions["CatalogService.submitOrder"]["@agent.hitl"]).toBe(true)
         remoteServer = await startServer(PROJECT, 0, "HITL remote catalog", {
           env: {
             CDS_CONFIG: JSON.stringify({
@@ -159,6 +165,8 @@ describe("remote MCP HITL through the agent API", () => {
           .respond(echoToolResult)
           .respondWithTools([call("submitOrder", { book: 201, quantity })])
           .respond(echoToolResult)
+          .respondWithTools([call("submitOrder", { book: 201, quantity: 1 })])
+          .respond(new AIMessage("Order declined."))
         const send = srv.send
         dispatch = vi.spyOn(srv, "send").mockImplementation(function (event, ...args) {
           if (event === "buildTools") return Promise.resolve(tools)
@@ -196,8 +204,20 @@ describe("remote MCP HITL through the agent API", () => {
         })
         expect(approved.status.state).toBe("completed")
         expect(await stock(), responseText(approved)).toBe(before - quantity)
+
+        const pending = await sendToAgent("Order one more copy of book 201")
+        expect(pending.status.state).toBe("input-required")
+        expect(await stock()).toBe(before - quantity)
+        const rejected = await sendToAgent("no", {
+          contextId: pending.contextId,
+          taskId: pending.id,
+        })
+        expect(rejected.status.state).toBe("completed")
+        expect(await stock()).toBe(before - quantity)
+        expect(cds.services.CatalogService).toBeUndefined()
       } finally {
         dispatch?.mockRestore()
+        cds.services.CatalogService = localCatalog
         if (previous === undefined) delete cds.requires.CatalogService
         else cds.requires.CatalogService = previous
         await stopServer(remoteServer, PROJECT, { cleanDb: false })
