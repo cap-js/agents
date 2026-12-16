@@ -39,25 +39,31 @@ export function isPortOpen(port) {
 
 /**
  * Start a CAP server as a child process using `npx cds-serve`.
- * Resolves once the server is listening on the expected port.
+ * Resolves once the server is listening, with its actual URL on `proc.url`.
  *
  * @param {string} cwd   - Directory of the CAP app to start
- * @param {number} port  - Expected listening port
+ * @param {number} port  - Listening port, or 0 to let the OS assign one
  * @param {string} label - Human-readable label for error messages
  * @param {object} [options] - Child process options
  * @param {object} [options.env] - Environment overrides
- * @returns {Promise<import("node:child_process").ChildProcess>}
+ * @returns {Promise<import("node:child_process").ChildProcess & { url: string }>}
  */
 export function startServer(cwd, port, label, { env = {} } = {}) {
   return new Promise((resolve, reject) => {
     const proc = spawn("npx", ["cds-serve"], {
       cwd,
-      env: { ...process.env, FORCE_COLOR: "false", NODE_ENV: "development", ...env },
+      env: {
+        ...process.env,
+        FORCE_COLOR: "false",
+        NODE_ENV: "development",
+        PORT: String(port),
+        ...env,
+      },
       stdio: ["ignore", "pipe", "pipe"],
     })
 
     let output = ""
-    const re = new RegExp(`server listening on \\{[^}]*url:\\s*'http:\\/\\/localhost:${port}'`)
+    const re = /server listening on \{[^}]*url:\s*'(http:\/\/localhost:(\d+))'/
 
     const timer = setTimeout(() => {
       try {
@@ -74,10 +80,12 @@ export function startServer(cwd, port, label, { env = {} } = {}) {
 
     const onData = (chunk) => {
       output += chunk.toString()
-      if (re.test(output)) {
+      const match = re.exec(output)
+      if (match && (port === 0 || Number(match[2]) === port)) {
         clearTimeout(timer)
         proc.stdout.off("data", onData)
         proc.stderr.off("data", onData)
+        proc.url = match[1]
         resolve(proc)
       }
     }

@@ -1,12 +1,18 @@
 import cds from "@sap/cds"
 import { AIMessage } from "@langchain/core/messages"
 import { fakeModel } from "@langchain/core/testing"
+import { decode } from "@toon-format/toon"
 import createHelpers from "../utils/helpers.js"
+import { startServer, stopServer, registerCleanupHandlers } from "../utils/servers.js"
+import { buildMcpToolsFromConnection } from "../../srv/handlers/mcp-tools.js"
 
 // Boot the bookshop test app — CatalogService.submitOrder is annotated @agent.hitl,
 // while getStock is a plain, non-gated function.
-const { POST, axios } = cds.test(import.meta.dirname + "/../projects/bookshop")
+const PROJECT = import.meta.dirname + "/../projects/bookshop"
+const { POST, axios } = cds.test(PROJECT)
 const { sendMessage } = createHelpers({ POST, axios })
+let remoteServer
+registerCleanupHandlers(() => remoteServer?.kill())
 
 const { generateTools } = await import("../../lib/agents/tools.js")
 const { buildHitlInterruptMap, humanInTheLoopMiddleware } =
@@ -99,4 +105,105 @@ describe("@agent.hitl tool wiring (non-hybrid)", () => {
     expect(interruptOn.submitOrder).toBeDefined()
     expect(interruptOn.getStock).toBeUndefined()
   })
+})
+
+describe("remote MCP HITL through the agent API", () => {
+  function responseText(task) {
+    const response = task.artifacts.find((artifact) => artifact.artifactId === "response")
+    return response.parts.map((part) => part.text).join("")
+  }
+
+  // Each mode uses its own existing agent because graphs are cached per service.
+  it.each([
+    {
+      mode: "generic call",
+      perAction: false,
+      service: "ProtocolAgentService",
+      endpoint: "protocol-agent",
+    },
+    {
+      mode: "per-action tools",
+      perAction: true,
+      service: "ActionRequiresService",
+      endpoint: "action-requires",
+    },
+  ])(
+    "reads stock, pauses submitOrder, and executes after approval with $mode",
+    async ({ perAction, service, endpoint }) => {
+      const srv = cds.services[service]
+      const previous = cds.requires.CatalogService
+      let dispatch
+      try {
+        remoteServer = await startServer(PROJECT, 0, "HITL remote catalog", {
+          env: {
+            CDS_CONFIG: JSON.stringify({
+              requires: { db: { kind: "sqlite", credentials: { url: ":memory:" } } },
+              mcp: { autowire: false, per_action_tool: perAction },
+            }),
+          },
+        })
+        const remoteUrl = remoteServer.url
+        cds.requires.CatalogService = {
+          kind: "mcp",
+          credentials: { url: `${remoteUrl}/mcp/catalog` },
+        }
+        const tools = [await buildMcpToolsFromConnection("CatalogService")]
+        const quantity = 2
+        const call = (action, parameters) => ({
+          name: perAction ? `CatalogService_${action}` : "CatalogService_call",
+          args: perAction ? parameters : { action, parameters },
+        })
+        const echoToolResult = (messages) => new AIMessage(messages.at(-1).content)
+        const model = fakeModel()
+          .respondWithTools([call("getStock", { book: 201 })])
+          .respond(echoToolResult)
+          .respondWithTools([call("submitOrder", { book: 201, quantity })])
+          .respond(echoToolResult)
+        const send = srv.send
+        dispatch = vi.spyOn(srv, "send").mockImplementation(function (event, ...args) {
+          if (event === "buildTools") return Promise.resolve(tools)
+          if (event === "buildModel") return Promise.resolve(model)
+          return send.call(this, event, ...args)
+        })
+        const stock = async () => {
+          const response = await fetch(`${remoteUrl}/odata/v4/catalog/Books(201)?$select=stock`)
+          expect(response.status).toBe(200)
+          return (await response.json()).stock
+        }
+        const sendToAgent = async (text, options) => {
+          const response = await sendMessage(endpoint, text, options)
+          expect(response.status).toBe(200)
+          expect(response.data.error).toBeUndefined()
+          return response.data.result
+        }
+
+        const before = await stock()
+        const checked = await sendToAgent("Get stock for book 201")
+        expect(checked.status.state, JSON.stringify(checked.status)).toBe("completed")
+        expect(decode(responseText(checked)).result).toBe(before)
+
+        const requested = await sendToAgent("Order two copies of book 201")
+        expect(requested.status.state).toBe("input-required")
+        const review = requested.status.message.parts.find((part) => part.kind === "data").data
+        expect(review.actionRequests).toEqual([
+          expect.objectContaining(call("submitOrder", { book: 201, quantity })),
+        ])
+        expect(await stock()).toBe(before)
+
+        const approved = await sendToAgent("approve", {
+          contextId: requested.contextId,
+          taskId: requested.id,
+        })
+        expect(approved.status.state).toBe("completed")
+        expect(await stock(), responseText(approved)).toBe(before - quantity)
+      } finally {
+        dispatch?.mockRestore()
+        if (previous === undefined) delete cds.requires.CatalogService
+        else cds.requires.CatalogService = previous
+        await stopServer(remoteServer, PROJECT, { cleanDb: false })
+        remoteServer = undefined
+      }
+    },
+    60_000,
+  )
 })

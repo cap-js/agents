@@ -101,4 +101,17 @@ describe("dynamicToolsMiddleware — mcp.tools filter", () => {
     const withPrefixedName = await resolveTools(["testservice_query"])
     expect(withPrefixedName).toHaveLength(0)
   })
+
+  it("resolves remote tools on approval before a model call and reuses the request cache", async () => {
+    cds.context = { _dynamicTools: {} }
+    const placeholder = makeMcpPlaceholder(["insert"])
+    const middleware = dynamicToolsMiddleware([placeholder])
+    const request = { toolCall: { name: "testservice_insert", args: {} } }
+    mockListTools.mockResolvedValueOnce(makeFakeTools("query", "insert"))
+
+    const resolved = await middleware.wrapToolCall(request, (req) => req.tool)
+    expect(resolved.name).toBe("testservice_insert")
+    expect(await middleware.wrapToolCall(request, (req) => req.tool)).toBe(resolved)
+    expect(mockListTools).toHaveBeenCalledTimes(1)
+  })
 })
