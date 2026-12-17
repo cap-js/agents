@@ -99,12 +99,12 @@ describe("@agent.hitl tool wiring (non-hybrid)", () => {
 })
 
 describe("@agent.hitl for connected-service placeholders", () => {
-  it("gates remote actions under the sanitized service prefix, keeping the action's case", () => {
+  it("gates remote actions under the toolName()-normalized service and action name", () => {
     const action = "SubmitPurchaseOrderForApproval"
     const serviceName = "my.namespace.OrderManagementService"
-    const prefix = toolName(`${serviceName}_`)
-    const name = `${prefix}${action}`
-    expect(name).toBe("my_namespace_ordermanagementservice_SubmitPurchaseOrderForApproval")
+    const name = toolName(`${serviceName}_${action}`)
+    // Lowercased, sanitized and truncated to 60 chars, exactly like the tool built in mcp-tools.js.
+    expect(name).toBe("my_namespace_ordermanagementservice_submitpurchaseorderforap")
     cds.services[serviceName] = {
       actions: { [action]: { "@agent.hitl": true }, plain: {} },
     }
@@ -112,22 +112,24 @@ describe("@agent.hitl for connected-service placeholders", () => {
       const interruptOn = buildHitlInterruptMap({ actions: {} }, [
         { serviceName, _dynamicTools: async () => [] },
       ])
-      expect(Object.keys(interruptOn).sort()).toEqual([name, `${prefix}call`].sort())
+      expect(Object.keys(interruptOn).sort()).toEqual(
+        [name, toolName(`${serviceName}_call`)].sort(),
+      )
     } finally {
       delete cds.services[serviceName]
     }
   })
 
-  it("gates local prefixed tools, which keep the action's case", () => {
+  it("gates local prefixed tools under the toolName()-normalized name", () => {
     cds.services.Svc = { actions: { submitOrder: { "@agent.hitl": true }, getStock: {} } }
     try {
-      const prefix = toolName("Svc_")
+      const named = (name) => toolName(`Svc_${name}`)
       const interruptOn = buildHitlInterruptMap({ actions: {} }, [
-        { name: `${prefix}submitOrder`, metadata: { serviceName: "Svc" } },
-        { name: `${prefix}getStock`, metadata: { serviceName: "Svc" } },
-        { name: `${prefix}call`, metadata: { serviceName: "Svc" } },
+        { name: named("submitOrder"), metadata: { serviceName: "Svc" } },
+        { name: named("getStock"), metadata: { serviceName: "Svc" } },
+        { name: named("call"), metadata: { serviceName: "Svc" } },
       ])
-      expect(Object.keys(interruptOn).sort()).toEqual([`${prefix}call`, `${prefix}submitOrder`])
+      expect(Object.keys(interruptOn).sort()).toEqual([named("call"), named("submitOrder")])
     } finally {
       delete cds.services.Svc
     }
@@ -180,7 +182,7 @@ describe("remote MCP HITL through the agent API", () => {
         const tools = [await buildMcpToolsFromConnection("CatalogService")]
         const quantity = 2
         const call = (action, parameters) => ({
-          name: `${toolName("CatalogService_")}${perAction ? action : "call"}`,
+          name: toolName(`CatalogService_${perAction ? action : "call"}`),
           args: perAction ? parameters : { action, parameters },
         })
         const echoToolResult = (messages) => new AIMessage(messages.at(-1).content)
