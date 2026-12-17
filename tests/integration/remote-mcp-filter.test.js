@@ -1,13 +1,6 @@
-/**
- * Unit-style tests for the mcp.tools filter in dynamicToolsMiddleware.
- *
- * Mocks MCPAdapter so no real MCP server is needed.
- */
 import cds from "@sap/cds"
 import { vi, describe, it, expect, beforeEach } from "vitest"
 import { toolName, mcpToolKind } from "../../lib/utils/utils.js"
-
-// ── Mock MCPAdapter before importing the middleware ───────────────────────────
 
 const mockListTools = vi.fn()
 vi.mock("@langchain/mcp-adapters", () => ({
@@ -18,8 +11,6 @@ vi.mock("@langchain/mcp-adapters", () => ({
 
 const { MCPAdapter } = await import("@langchain/mcp-adapters")
 const { dynamicToolsMiddleware } = await import("../../lib/agents/middleware/dynamic-tools.js")
-
-// ── Helpers ───────────────────────────────────────────────────────────────────
 
 function makeFakeTools(...names) {
   return names.map((name) => ({ name, invoke: vi.fn(), schema: { type: "object" } }))
@@ -37,9 +28,10 @@ function makeMcpPlaceholder(toolFilter) {
       })
       let raw = await client.listTools()
       if (toolFilter?.length) raw = raw.filter((t) => toolFilter.includes(t.name))
+      const prefix = toolName(`${serviceName}_`)
       for (const t of raw) {
         t.metadata = { ...t.metadata, serviceName, kind: mcpToolKind(t.name) }
-        t.name = `${toolName(`${serviceName}_`)}${t.name}`
+        t.name = `${prefix}${t.name}`
       }
       return raw
     },
@@ -51,16 +43,9 @@ async function resolveTools(toolFilter) {
   cds.context = { _dynamicTools: {} }
   mockListTools.mockResolvedValueOnce(makeFakeTools("query", "describe", "insert"))
 
-  let capturedTools
   const middleware = dynamicToolsMiddleware()
-  await middleware.wrapModelCall({ tools: [placeholder] }, (req) => {
-    capturedTools = req.tools
-    return {}
-  })
-  return capturedTools
+  return middleware.wrapModelCall({ tools: [placeholder] }, (req) => req.tools)
 }
-
-// ─────────────────────────────────────────────────────────────────────────────
 
 describe("dynamicToolsMiddleware — mcp.tools filter", () => {
   beforeEach(() => {
@@ -94,7 +79,6 @@ describe("dynamicToolsMiddleware — mcp.tools filter", () => {
   })
 
   it("filter matches raw MCP tool names, not the prefixed names", async () => {
-    // "query" is the raw name; "testservice_query" is the prefixed name exposed to the agent.
     const withRawName = await resolveTools(["query"])
     expect(withRawName.map((t) => t.name)).toContain("testservice_query")
 
@@ -120,7 +104,6 @@ describe("dynamicToolsMiddleware — mcp.tools filter", () => {
     const placeholder = makeMcpPlaceholder(["insert"])
     const middleware = dynamicToolsMiddleware([placeholder])
     const request = { toolCall: { name: "testservice_insert", args: {} } }
-    mockListTools.mockClear()
     mockListTools.mockResolvedValueOnce(makeFakeTools("query", "insert"))
 
     const resolved = await Promise.all(
