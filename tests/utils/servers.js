@@ -37,6 +37,17 @@ export function isPortOpen(port) {
   return Promise.all([tryHost("127.0.0.1"), tryHost("::1")]).then((rs) => rs.some(Boolean))
 }
 
+/**
+ * Start a CAP server as a child process using `npx cds-serve`.
+ * Resolves once the server is listening on the expected port.
+ *
+ * @param {string} cwd   - Directory of the CAP app to start
+ * @param {number} port  - Expected listening port
+ * @param {string} label - Human-readable label for error messages
+ * @param {object} [options] - Child process options
+ * @param {object} [options.env] - Environment overrides
+ * @returns {Promise<import("node:child_process").ChildProcess>}
+ */
 export function startServer(cwd, port, label, { env = {} } = {}) {
   return new Promise((resolve, reject) => {
     const proc = spawn("npx", ["cds-serve"], {
