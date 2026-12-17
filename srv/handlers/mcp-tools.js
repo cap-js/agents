@@ -146,9 +146,10 @@ export async function buildMcpToolsFromConnection(serviceName) {
         })
         let raw = await client.listTools()
         if (toolFilter?.length) raw = raw.filter((t) => toolFilter.includes(t.name))
+        const prefix = toolName(`${serviceName}_`)
         for (const t of raw) {
           t.metadata = { ...t.metadata, serviceName, kind: mcpToolKind(t.name) }
-          t.name = toolName(`${serviceName}_${t.name}`)
+          t.name = `${prefix}${t.name}`
         }
         LOG.debug(
           `Got ${raw.length} MCP tools from ${mcpUrl}: ${raw.map((t) => t.name).join(", ")}`,

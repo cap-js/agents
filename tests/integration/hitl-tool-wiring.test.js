@@ -109,11 +109,12 @@ describe("@agent.hitl tool wiring (non-hybrid)", () => {
 })
 
 describe("@agent.hitl for connected-service placeholders", () => {
-  it("gates actions whose prefixed tool name is lowercased and truncated", () => {
-    const action = "SubmitPurchaseOrderForApprovalWithAnExtremelyLongActionName"
-    const serviceName = "my.long.namespace.OrderManagementService"
-    const name = toolName(`${serviceName}_${action}`)
-    expect(name.length).toBe(60)
+  it("gates remote actions under the sanitized service prefix, keeping the action's case", () => {
+    const action = "SubmitPurchaseOrderForApproval"
+    const serviceName = "my.namespace.OrderManagementService"
+    const prefix = toolName(`${serviceName}_`)
+    const name = `${prefix}${action}`
+    expect(name).toBe("my_namespace_ordermanagementservice_SubmitPurchaseOrderForApproval")
     cds.services[serviceName] = {
       actions: { [action]: { "@agent.hitl": true }, plain: {} },
     }
@@ -121,9 +122,7 @@ describe("@agent.hitl for connected-service placeholders", () => {
       const interruptOn = buildHitlInterruptMap({ actions: {} }, [
         { serviceName, _dynamicTools: async () => [] },
       ])
-      expect(Object.keys(interruptOn).sort()).toEqual(
-        [name, toolName(`${serviceName}_call`)].sort(),
-      )
+      expect(Object.keys(interruptOn).sort()).toEqual([name, `${prefix}call`].sort())
     } finally {
       delete cds.services[serviceName]
     }
@@ -194,7 +193,7 @@ describe("remote MCP HITL through the agent API", () => {
         const tools = [await buildMcpToolsFromConnection("CatalogService")]
         const quantity = 2
         const call = (action, parameters) => ({
-          name: toolName(perAction ? `CatalogService_${action}` : "CatalogService_call"),
+          name: `${toolName("CatalogService_")}${perAction ? action : "call"}`,
           args: perAction ? parameters : { action, parameters },
         })
         const echoToolResult = (messages) => new AIMessage(messages.at(-1).content)

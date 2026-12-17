@@ -39,7 +39,7 @@ function makeMcpPlaceholder(toolFilter) {
       if (toolFilter?.length) raw = raw.filter((t) => toolFilter.includes(t.name))
       for (const t of raw) {
         t.metadata = { ...t.metadata, serviceName, kind: mcpToolKind(t.name) }
-        t.name = toolName(`${serviceName}_${t.name}`)
+        t.name = `${toolName(`${serviceName}_`)}${t.name}`
       }
       return raw
     },
