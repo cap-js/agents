@@ -20,6 +20,7 @@
 - Remote A2A connections now authenticate when fetching agent cards
 - MCP authentication works with forwardAuthToken
 - Task usage (`usageLlmTokens`, `usageToolCalls`) no longer re-counts earlier tasks of the same conversation
+- Development chat preview now sanitizes markdown
 
 ## Version 0.9.11 - 2026-11-06
 
