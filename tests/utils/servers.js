@@ -52,12 +52,18 @@ export function startServer(cwd, port, label, { env = {} } = {}) {
   return new Promise((resolve, reject) => {
     const proc = spawn("npx", ["cds-serve"], {
       cwd,
-      env: { ...process.env, FORCE_COLOR: "false", NODE_ENV: "development", ...env },
+      env: {
+        ...process.env,
+        FORCE_COLOR: "false",
+        NODE_ENV: "development",
+        PORT: String(port),
+        ...env,
+      },
       stdio: ["ignore", "pipe", "pipe"],
     })
 
     let output = ""
-    const re = new RegExp(`server listening on \\{[^}]*url:\\s*'http:\\/\\/localhost:${port}'`)
+    const re = /server listening on \{[^}]*url:\s*'(http:\/\/localhost:(\d+))'/
 
     const timer = setTimeout(() => {
       try {
@@ -74,10 +80,12 @@ export function startServer(cwd, port, label, { env = {} } = {}) {
 
     const onData = (chunk) => {
       output += chunk.toString()
-      if (re.test(output)) {
+      const match = re.exec(output)
+      if (match && (port === 0 || Number(match[2]) === port)) {
         clearTimeout(timer)
         proc.stdout.off("data", onData)
         proc.stderr.off("data", onData)
+        proc.url = match[1]
         resolve(proc)
       }
     }
