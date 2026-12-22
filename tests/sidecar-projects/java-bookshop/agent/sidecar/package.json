@@ -10,7 +10,7 @@
     "@cap-js/agents": "*",
     "@cap-js/hana": "^3.2.0",
     "@cap-js/sqlite": ">=1",
-    "@sap/cds": "^10.2.2"
+    "@sap/cds": "^10.2.3"
   },
   "cds": {
     "profiles": [
