@@ -24,6 +24,8 @@ cds.on("bootstrap", (app) => {
       sonnet: "claude-sonnet-latest",
       haiku: "claude-haiku-latest",
     },
+    gemini: {},
+    google: {},
     aicore: {
       opus: "anthropic--claude-4.8-opus",
       sonnet: "anthropic--claude-4.6-sonnet",
@@ -83,14 +85,21 @@ cds.on("bootstrap", (app) => {
       const { resolve_openai_config } = await import("./lib/config/local.js")
       cds.env.requires.llm = resolve_openai_config(cds.requires.llm)
     }
+    if (kind === "gemini" || kind === "google") {
+      const { resolve_gemini_config } = await import("./lib/config/local.js")
+      cds.env.requires.llm = resolve_gemini_config(cds.requires.llm)
+    }
 
     const config = cds.requires.llm,
       credentials = {}
-    const { url, destination, anthropicApiUrl, baseURL, apiKey } = config?.credentials || {}
+    const { url, destination, anthropicApiUrl, baseURL, baseUrl, apiVersion, apiKey } =
+      config?.credentials || {}
     if (url) credentials.url = url
     if (destination) credentials.destination = destination
     if (anthropicApiUrl) credentials.anthropicApiUrl = anthropicApiUrl
     if (baseURL) credentials.baseURL = baseURL
+    if (baseUrl) credentials.baseUrl = baseUrl
+    if (apiVersion) credentials.apiVersion = apiVersion
     if (apiKey) credentials.apiKey = "***"
     LOG.info(`cds.connect.to 'llm' with:`, { ...config, credentials })
   })

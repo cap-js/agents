@@ -6,6 +6,10 @@
 
 ## Unreleased
 
+## Added
+
+- Native Gemini API support with `gemini` / `google` LLM kinds, API-key and model discovery from Gemini CLI and OpenCode settings, and environment/CDS overrides.
+
 ## Changed
 
 - Standard ReAct agents use delta-backed message state to avoid copying the full conversation into every checkpoint.

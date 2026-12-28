@@ -61,6 +61,7 @@
     "@cap-js/mcp": "^1.5",
     "@langchain/anthropic": "^1.5.1",
     "@langchain/core": "^1",
+    "@langchain/google-genai": "^2.3.12",
     "@langchain/langgraph": "^1.8.2",
     "@langchain/mcp-adapters": "^2.0.1",
     "@langchain/openai": "^1.5.13",
@@ -208,6 +209,12 @@
         "openai": {
           "impl": "@cap-js/agents/lib/models/openai"
         },
+        "gemini": {
+          "impl": "@cap-js/agents/lib/models/gemini"
+        },
+        "google": {
+          "impl": "@cap-js/agents/lib/models/gemini"
+        },
         "llm-mock": {
           "impl": "@cap-js/agents/lib/models/mock"
         }
@@ -217,6 +224,9 @@
       },
       "[with-claude]": {
         "llm": "anthropic"
+      },
+      "[with-gemini]": {
+        "llm": "gemini"
       },
       "[hybrid]": {
         "llm": "aicore"
