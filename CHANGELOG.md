@@ -8,6 +8,8 @@
 
 ## Changed
 
+- Standard ReAct agents use delta-backed message state to avoid copying the full conversation into every checkpoint.
+- Export the default graph input mapper alongside the graph executor for lifecycle extensions.
 - The config `cds.agents.persistAllCheckpointWrites` is obsolete: the checkpoint saver persists all checkpoint writes for graphs with delta channels (needed to rebuild them) and only special writes for all others
 
 ## Fixed

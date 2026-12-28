@@ -1091,7 +1091,7 @@ class GraphExecutor {
   }
 }
 
-export { GraphExecutor, messageText, defaultOutputMapper, agentMessage }
+export { GraphExecutor, messageText, defaultInputMapper, defaultOutputMapper, agentMessage }
 
 /**
  * @param {[import('@langchain/core/messages').Message]} messages
