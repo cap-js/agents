@@ -91,6 +91,8 @@ entity CheckpointWrites {
       task          : Association to one Tasks
                         on task.taskId = task_id;
   key idx           : Integer;
+      /** LangGraph task path to identify position in graph */
+      task_path     : String default '';
       channel       : String;
       value         : LargeString;
 }
