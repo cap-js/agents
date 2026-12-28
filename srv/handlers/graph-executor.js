@@ -81,7 +81,14 @@ async function defaultInputMapper(requestContext) {
   const { HumanMessage } = await import("@langchain/core/messages")
   const text = partsToText(requestContext.userMessage?.parts)
   const fullText = requestContext._fileManifest ? `${text}\n${requestContext._fileManifest}` : text
-  return { messages: [new HumanMessage({ content: fullText, id: requestContext.userMessage?.messageId || cds.utils.uuid() })] }
+  return {
+    messages: [
+      new HumanMessage({
+        content: fullText,
+        id: requestContext.userMessage?.messageId || cds.utils.uuid(),
+      }),
+    ],
+  }
 }
 
 /**
