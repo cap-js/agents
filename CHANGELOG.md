@@ -4,7 +4,17 @@
 - The format is based on [Keep a Changelog](https://keepachangelog.com/).
 - This project adheres to [Semantic Versioning](https://semver.org/).
 
-## Version 0.9.12 - Unreleased
+## Unreleased
+
+## Changed
+
+- The config `cds.agents.persistAllCheckpointWrites` is obsolete: the checkpoint saver persists all checkpoint writes for graphs with delta channels (needed to rebuild them) and only special writes for all others
+
+## Fixed
+
+- Support for deepagents >= 1.17
+
+## Version 0.9.12 - 2026-12-21
 
 ### Added
 
@@ -13,15 +23,15 @@
 
 ### Changed
 
-- The config `cds.agents.persistAllCheckpointWrites` is obsolete: the checkpoint saver persists all checkpoint writes for graphs with delta channels (needed to rebuild them) and only special writes for all others
 - AI Core input filtering now runs in the main model request, scoped to new user and tool messages, without a preflight LLM call
 
 ### Fixed
 
 - Remote A2A connections now authenticate when fetching agent cards
 - MCP authentication works with forwardAuthToken
+- `@agent.hitl` is now also considered for connected mcp services
 - Task usage (`usageLlmTokens`, `usageToolCalls`) no longer re-counts earlier tasks of the same conversation
-- Support for deepagents >= 1.17
+- Development chat preview now sanitizes markdown
 
 ## Version 0.9.11 - 2026-11-06
 

@@ -1,13 +1,6 @@
-/**
- * Unit-style tests for the mcp.tools filter in dynamicToolsMiddleware.
- *
- * Mocks MCPAdapter so no real MCP server is needed.
- */
 import cds from "@sap/cds"
 import { vi, describe, it, expect, beforeEach } from "vitest"
 import { toolName, mcpToolKind } from "../../lib/utils/utils.js"
-
-// ── Mock MCPAdapter before importing the middleware ───────────────────────────
 
 const mockListTools = vi.fn()
 vi.mock("@langchain/mcp-adapters", () => ({
@@ -18,8 +11,6 @@ vi.mock("@langchain/mcp-adapters", () => ({
 
 const { MCPAdapter } = await import("@langchain/mcp-adapters")
 const { dynamicToolsMiddleware } = await import("../../lib/agents/middleware/dynamic-tools.js")
-
-// ── Helpers ───────────────────────────────────────────────────────────────────
 
 function makeFakeTools(...names) {
   return names.map((name) => ({ name, invoke: vi.fn(), schema: { type: "object" } }))
@@ -51,16 +42,9 @@ async function resolveTools(toolFilter) {
   cds.context = { _dynamicTools: {} }
   mockListTools.mockResolvedValueOnce(makeFakeTools("query", "describe", "insert"))
 
-  let capturedTools
   const middleware = dynamicToolsMiddleware()
-  await middleware.wrapModelCall({ tools: [placeholder] }, (req) => {
-    capturedTools = req.tools
-    return {}
-  })
-  return capturedTools
+  return middleware.wrapModelCall({ tools: [placeholder] }, (req) => req.tools)
 }
-
-// ─────────────────────────────────────────────────────────────────────────────
 
 describe("dynamicToolsMiddleware — mcp.tools filter", () => {
   beforeEach(() => {
@@ -94,11 +78,38 @@ describe("dynamicToolsMiddleware — mcp.tools filter", () => {
   })
 
   it("filter matches raw MCP tool names, not the prefixed names", async () => {
-    // "query" is the raw name; "testservice_query" is the prefixed name exposed to the agent.
     const withRawName = await resolveTools(["query"])
     expect(withRawName.map((t) => t.name)).toContain("testservice_query")
 
     const withPrefixedName = await resolveTools(["testservice_query"])
     expect(withPrefixedName).toHaveLength(0)
+  })
+
+  it("resolves remote tools on approval before a model call and reuses the request cache", async () => {
+    cds.context = { _dynamicTools: {} }
+    const placeholder = makeMcpPlaceholder(["insert"])
+    const middleware = dynamicToolsMiddleware([placeholder])
+    const request = { toolCall: { name: "testservice_insert", args: {} } }
+    mockListTools.mockResolvedValueOnce(makeFakeTools("query", "insert"))
+
+    const resolved = await middleware.wrapToolCall(request, (req) => req.tool)
+    expect(resolved.name).toBe("testservice_insert")
+    expect(await middleware.wrapToolCall(request, (req) => req.tool)).toBe(resolved)
+    expect(mockListTools).toHaveBeenCalledTimes(1)
+  })
+
+  it("resolves remote tools once for parallel tool calls", async () => {
+    cds.context = { _dynamicTools: {} }
+    const placeholder = makeMcpPlaceholder(["insert"])
+    const middleware = dynamicToolsMiddleware([placeholder])
+    const request = { toolCall: { name: "testservice_insert", args: {} } }
+    mockListTools.mockResolvedValueOnce(makeFakeTools("query", "insert"))
+
+    const resolved = await Promise.all(
+      [1, 2, 3].map(() => middleware.wrapToolCall(request, (req) => req.tool)),
+    )
+    expect(mockListTools).toHaveBeenCalledTimes(1)
+    expect(new Set(resolved).size).toBe(1)
+    expect(resolved[0].name).toBe("testservice_insert")
   })
 })
