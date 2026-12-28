@@ -44,7 +44,6 @@ async function resolveDestination(destinationName, dest, localUrl) {
 export async function buildMcpToolsLocally(serviceName) {
   const srv = cds.services[serviceName]
   const tools = generateTools(srv)
-  const prefix = toolName(`${serviceName}_`)
   for (const tool of tools) {
     // Keep PerActionTool's actionName so status-update can resolve the action's label.
     tool.metadata = {
@@ -53,7 +52,7 @@ export async function buildMcpToolsLocally(serviceName) {
       kind: mcpToolKind(tool.name),
       ...(tool.actionName && { actionName: tool.actionName }),
     }
-    tool.name = `${prefix}${tool.name}`
+    tool.name = toolName(`${serviceName}_${tool.name}`)
   }
 
   LOG.debug(

@@ -904,7 +904,44 @@
       let historyIndex = -1
       let currentDraft = ""
 
-      const md = (text) => marked.parse(text, { breaks: true, gfm: true })
+      // Agent output is untrusted. Render raw HTML as text and allow only safe
+      // URL schemes in Markdown links and images, including streamed chunks.
+      const escapeHtml = (text) =>
+        text.replace(
+          /[&<>"']/g,
+          (char) =>
+            ({
+              "&": "&amp;",
+              "<": "&lt;",
+              ">": "&gt;",
+              '"': "&quot;",
+              "'": "&#39;",
+            })[char],
+        )
+      const safeUrl = (href, protocols) => {
+        try {
+          const url = new URL(href, window.location.href)
+          return protocols.includes(url.protocol) ? url.href : null
+        } catch {
+          return null
+        }
+      }
+      const titleAttr = (title) => (title ? ` title="${escapeHtml(title)}"` : "")
+      const markdownRenderer = new marked.Renderer()
+      markdownRenderer.html = ({ text }) => escapeHtml(text)
+      markdownRenderer.link = function ({ href, title, tokens }) {
+        const text = this.parser.parseInline(tokens)
+        const url = safeUrl(href, ["http:", "https:", "mailto:", "tel:"])
+        return url ? `<a href="${escapeHtml(url)}"${titleAttr(title)}>${text}</a>` : text
+      }
+      markdownRenderer.image = ({ href, title, text }) => {
+        const url = safeUrl(href, ["http:", "https:"])
+        return url
+          ? `<img src="${escapeHtml(url)}" alt="${escapeHtml(text)}"${titleAttr(title)}>`
+          : escapeHtml(text)
+      }
+      const md = (text) =>
+        marked.parse(text, { breaks: true, gfm: true, renderer: markdownRenderer })
 
       const partsToText = (parts) =>
         (parts ?? [])
@@ -955,8 +992,7 @@
       function addMessage(role, text, beforeEl) {
         const el = document.createElement("div")
         el.className = "msg " + role
-        if (role === "agent" || role === "agent_thinking")
-          el.innerHTML = md(text, { sanitize: true })
+        if (role === "agent" || role === "agent_thinking") el.innerHTML = md(text)
         else el.textContent = text
         if (role === "agent_thinking") el.className = "msg agent_thinking"
         const anchor = beforeEl ?? (typing.parentElement === messages ? typing : statusText)
