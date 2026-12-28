@@ -33,6 +33,9 @@ style as the Anthropic and OpenAI providers:
   (`apiKey`, `baseURL`, optionally `apiVersion`) and a `google/<model>` selection.
   `{env:VARIABLE}` references are resolved from the process environment. API-key
   entries in `~/.local/share/opencode/auth.json` are also supported.
+  Custom provider IDs are supported through `canonical: "google"` or the Google
+  provider package. The `providers.<id>.settings` layout is supported alongside
+  `provider.<id>.options`, including model selections such as `hai-google/<model>`.
 - Environment: `GEMINI_API_KEY` (preferred over `GOOGLE_API_KEY`), `GEMINI_MODEL`,
   and optionally `GOOGLE_GEMINI_BASE_URL` or `GEMINI_API_BASE_URL`.
 

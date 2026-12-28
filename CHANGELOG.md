@@ -18,6 +18,10 @@
 
 ## Fixed
 
+- Discover Gemini credentials from OpenCode's custom provider IDs and `providers.<id>.settings` layout.
+- Send Gemini tool schemas through `parametersJsonSchema`, preserving nullable parameters.
+- Preserve explicit `@agent.card` frontmatter capabilities, including protocol extensions.
+- Construct graph input messages with stable IDs so delta checkpoint replay retains the correct final response.
 - Support for deepagents >= 1.17
 
 ## Version 0.9.12 - 2026-12-21
