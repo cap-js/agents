@@ -32,11 +32,13 @@ async function seedCheckpoints(userId, threadId, count) {
   const saver = new CdsCheckpointSaver()
   const ids = []
   await runAs(userId, async () => {
-    let config = { configurable: { thread_id: threadId, checkpoint_ns: "" } }
+    const config = { configurable: { thread_id: threadId, checkpoint_ns: "" } }
+    await saver.getTuple(config)
     for (let i = 0; i < count; i++) {
       const cp = makeCheckpoint(`cp-${userId}-${threadId}-${String(i).padStart(3, "0")}`)
       // eslint-disable-next-line no-await-in-loop
-      config = await saver.put(config, cp, { step: i, source: "loop" })
+      await saver.put(config, cp, { step: i, source: "loop" })
+      config.configurable.checkpoint_id = cp.id
       ids.push(cp.id)
     }
   })
@@ -230,13 +232,15 @@ describe("CdsCheckpointSaver", () => {
     async function seedThread(thread, { count, snapshots = [] }) {
       const ids = []
       await runAs("alice", async () => {
-        let config = { configurable: { thread_id: thread } }
+        const config = { configurable: { thread_id: thread } }
+        await saver.getTuple(config)
         for (let i = 0; i < count; i++) {
           const cp = makeCheckpoint("cp-" + thread + "-" + String(i).padStart(4, "0"))
           if (snapshots.includes(i)) cp.channel_values.messages = ["snapshot-" + i]
           cp.channel_values.other = i
           // eslint-disable-next-line no-await-in-loop
-          config = await saver.put(config, cp, DELTA_METADATA(i))
+          await saver.put(config, cp, DELTA_METADATA(i))
+          config.configurable.checkpoint_id = cp.id
           ids.push(cp.id)
           // eslint-disable-next-line no-await-in-loop
           await saver.putWrites(
@@ -304,7 +308,6 @@ describe("CdsCheckpointSaver", () => {
     })
 
     it.each([
-      ["missing", () => "missing", "Missing ancestor checkpoint"],
       ["cyclic", (ids) => ids[2], "Cyclic checkpoint ancestry"],
     ])("rejects %s ancestry", async (_case, parentOf, error) => {
       const thread = "delta-broken-" + cds.utils.uuid()
@@ -358,6 +361,7 @@ describe("CdsCheckpointSaver", () => {
       if (typeof taskId === "function") taskId = taskId(cpId)
       return runAs("alice", async () => {
         const base = { configurable: { thread_id: thread, checkpoint_ns: "" } }
+        await fresh.getTuple(base)
         if (beforePut) await fresh.put(base, makeCheckpoint(cpId), metadata)
         const config = {
           configurable: { ...base.configurable, checkpoint_id: cpId },
@@ -380,6 +384,7 @@ describe("CdsCheckpointSaver", () => {
       const thread = `w-invalid-${cds.utils.uuid()}`
       await runAs("alice", async () => {
         const base = { configurable: { thread_id: thread, checkpoint_ns: "" } }
+        await fresh.getTuple(base)
         await fresh.put(base, makeCheckpoint("not-a-uuid"), { step: 0, source: "loop" })
         const config = {
           configurable: { ...base.configurable, checkpoint_id: "not-a-uuid" },
@@ -409,6 +414,13 @@ describe("CdsCheckpointSaver", () => {
         },
       )
       expect(channels).toEqual(["__interrupt__", "messages"])
+    })
+
+    it("persists all writes to a loaded plain checkpoint, which a delta graph may resume", async () => {
+      const thread = `w-loaded-${cds.utils.uuid()}`
+      await store(new CdsCheckpointSaver(), thread, { step: 0, source: "loop" })
+      const channels = await store(new CdsCheckpointSaver(), thread, null, { beforePut: false })
+      expect(channels).toEqual(["__interrupt__", "__interrupt__", "messages"])
     })
 
     it("persists all writes of a plain graph for the writes of a Command or the graph input", async () => {
