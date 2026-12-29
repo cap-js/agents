@@ -1,6 +1,7 @@
 import cds from "@sap/cds"
 cds.test(import.meta.dirname + "/../projects/bookshop")
 import { BaseCheckpointSaver, uuid5 } from "@langchain/langgraph-checkpoint"
+import { DeltaValue, END, START, StateGraph, StateSchema } from "@langchain/langgraph"
 import { createAgent } from "langchain"
 import { tool } from "@langchain/core/tools"
 import { BaseChatModel } from "@langchain/core/language_models/chat_models"
@@ -343,6 +344,32 @@ describe("CdsCheckpointSaver", () => {
   })
 
   describe("putWrites()", () => {
+    it("reconstructs parallel delta-channel writes in the same order as live execution", async () => {
+      const State = new StateSchema({
+        history: new DeltaValue(
+          z.array(z.string()).default(() => []),
+          {
+            inputSchema: z.string(),
+            reducer: (current, writes) => [...current, ...writes],
+          },
+        ),
+      })
+      const graph = new StateGraph(State)
+        .addNode("a", () => ({ history: "a" }))
+        .addNode("b", () => ({ history: "b" }))
+        .addEdge(START, "a")
+        .addEdge(START, "b")
+        .addEdge("a", END)
+        .addEdge("b", END)
+        .compile({ checkpointer: new CdsCheckpointSaver() })
+      await runAs("alice", async () => {
+        const config = { configurable: { thread_id: "delta-parallel-" + cds.utils.uuid() } }
+        const live = await graph.invoke({}, config)
+        expect(live.history).toEqual(["a", "b"])
+        expect((await graph.getState(config)).values.history).toEqual(live.history)
+      })
+    })
+
     const special = ["__interrupt__", [{ value: "approve?" }]]
     const regular = ["messages", ["hi"]]
 
