@@ -6,11 +6,11 @@ export function createMockGraph(run, checkpointer = {}) {
       getTuple: async () => ({ checkpoint: { channel_values: state } }),
       ...checkpointer,
     },
-    getState: async () => ({ values: state }),
     async *stream(input, config) {
       const { __interrupt__, ...values } = await run(input, config)
       state = values
       yield ["updates", { test: values }]
+      yield ["values", values]
       if (__interrupt__ !== undefined) yield ["updates", { __interrupt__ }]
     },
   }

@@ -307,23 +307,24 @@ describe("CdsCheckpointSaver", () => {
       expect(mine.messages.writes).toHaveLength(6)
     })
 
-    it.each([
-      ["cyclic", (ids) => ids[2], "Cyclic checkpoint ancestry"],
-    ])("rejects %s ancestry", async (_case, parentOf, error) => {
-      const thread = "delta-broken-" + cds.utils.uuid()
-      const ids = await seedThread(thread, { count: 4, snapshots: [0] })
-      await UPDATE(CHECKPOINTS)
-        .set({ parent_checkpoint_id: parentOf(ids) })
-        .where({ thread_id: thread, checkpoint_id: ids[1] })
-      await expect(
-        runAs("alice", () =>
-          saver.getDeltaChannelHistory({
-            config: { configurable: { thread_id: thread, checkpoint_id: ids[3] } },
-            channels: ["messages"],
-          }),
-        ),
-      ).rejects.toThrow(error)
-    })
+    it.each([["cyclic", (ids) => ids[2], "Cyclic checkpoint ancestry"]])(
+      "rejects %s ancestry",
+      async (_case, parentOf, error) => {
+        const thread = "delta-broken-" + cds.utils.uuid()
+        const ids = await seedThread(thread, { count: 4, snapshots: [0] })
+        await UPDATE(CHECKPOINTS)
+          .set({ parent_checkpoint_id: parentOf(ids) })
+          .where({ thread_id: thread, checkpoint_id: ids[1] })
+        await expect(
+          runAs("alice", () =>
+            saver.getDeltaChannelHistory({
+              config: { configurable: { thread_id: thread, checkpoint_id: ids[3] } },
+              channels: ["messages"],
+            }),
+          ),
+        ).rejects.toThrow(error)
+      },
+    )
   })
 
   describe("putWrites()", () => {

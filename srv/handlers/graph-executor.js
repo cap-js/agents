@@ -6,7 +6,6 @@ import { mlflowAttrs, mlflowTraceAttrs, setSpanAttrs } from "../../lib/telemetry
 import { setSpanError } from "../../lib/telemetry/tracing.js"
 import { CdsFileStore } from "../../lib/protocol/persistence/file-store.js"
 import { formatFileSize, sanitizeFilename } from "../../lib/agents/tools.js"
-import { readGraphState } from "../../lib/agents/graph-state.js"
 import { convertUsageData } from "../../lib/telemetry/chat-tracing.js"
 import { resolvePseudonyms } from "../../lib/masking/index.js"
 import { pseudonymizeUserMessage } from "../../lib/masking/unstructured/index.js"
@@ -185,7 +184,7 @@ class GraphExecutor {
   }
 
   /**
-   * Drive the graph with graph.stream() in "messages"+"updates" mode, publishing
+   * Drive the graph with graph.stream() in "messages"+"updates"+"values" mode, publishing
    * per-token artifact-update SSE events as LLM tokens arrive.
    */
   async _streamWithPublish(graph, input, config, eventBus, taskId, contextId, signal) {
@@ -197,6 +196,7 @@ class GraphExecutor {
 
     let tokenCount = 0
     let finalState = null
+    let interrupt
     // Track the current turn (langchain message id). Each new turn opens a fresh
     // bubble on the client via `append:false`; subsequent tokens of the same turn
     // are `append:true` (accumulate). Anthropic-style turns can stream a text
@@ -213,7 +213,7 @@ class GraphExecutor {
     try {
       const streamConfig = {
         ...config,
-        streamMode: ["messages", "updates"],
+        streamMode: ["messages", "updates", "values"],
         signal: combinedSignal,
       }
 
@@ -286,13 +286,17 @@ class GraphExecutor {
           // NOT the accumulated conversation. Spreading these would leave finalState
           // with only the last node's single message, losing earlier turns (e.g. the
           // AIMessage carrying an emit_file_part tool_call and its ToolMessage result).
-          // We therefore only lift the ephemeral __interrupt__ signal here (HITL) and
-          // recover the full, reduced message list from the checkpoint after the stream.
+          // We therefore only lift the ephemeral __interrupt__ signal here (HITL); the full,
+          // reduced state comes from the values stream.
           if (payload && typeof payload === "object" && !Array.isArray(payload)) {
             if (payload.__interrupt__ !== undefined) {
-              finalState = { ...finalState, __interrupt__: payload.__interrupt__ }
+              interrupt = payload.__interrupt__
             }
           }
+        } else if (mode === "values") {
+          // The full state after each step, kept in memory: no read of the checkpoint needed.
+          // An interrupt comes as an extra chunk with only __interrupt__ — not the state.
+          if (payload?.__interrupt__ === undefined) finalState = payload
         }
       }
     } catch (err) {
@@ -309,21 +313,8 @@ class GraphExecutor {
       clearTimeout(timeoutHandle)
     }
 
-    // Recover the fully-reduced state through the graph. The streamed updates only
-    // carry per-node message deltas, so graph.getState() is the authoritative source for
-    // the complete message list (required by the file-I/O scan below and outputMapper).
-    // The __interrupt__ captured from the updates stream is preserved — it is an
-    // ephemeral signal that may already be cleared from the graph state.
-    if (this._graph?.checkpointer) {
-      const values = await readGraphState(this._graph, config.configurable?.thread_id)
-      if (values) {
-        const interrupt = finalState?.__interrupt__
-        finalState = {
-          ...values,
-          ...(interrupt !== undefined && { __interrupt__: interrupt }),
-        }
-      }
-    }
+    // __interrupt__ is an ephemeral signal of the updates stream, not part of the values
+    if (interrupt !== undefined) finalState = { ...finalState, __interrupt__: interrupt }
 
     return { state: finalState, tokenCount }
   }

@@ -23,32 +23,6 @@ describe("GraphExecutor - graph validation", () => {
       "buildGraph must return a compiled LangGraph graph (with a stream() method)",
     )
   })
-
-  it(
-    "fails the task when graph state cannot be reconstructed",
-    withCtx(async () => {
-      const graph = createMockGraph(async () => ({ messages: [{ content: "done" }] }))
-      graph.getState = async () => {
-        throw new Error("State reconstruction failed")
-      }
-      const events = []
-      const executor = new GraphExecutor(graph, { name: "TestService" })
-
-      await executor.execute(
-        {
-          taskId: "state-failure-task",
-          contextId: "state-failure-context",
-          userMessage: { parts: [{ kind: "text", text: "hello" }] },
-          task: { status: { state: "working" } },
-        },
-        { publish: (event) => events.push(event), finished: () => {} },
-      )
-
-      const failed = events.find((event) => event.status?.state === "failed")
-      expect(failed?.status.message.parts[0].text).toContain("State reconstruction failed")
-      expect(events.some((event) => event.status?.state === "completed")).toBe(false)
-    }),
-  )
 })
 
 describe("messageText", () => {
