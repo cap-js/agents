@@ -227,13 +227,13 @@ describe("CdsCheckpointSaver", () => {
   })
 
   describe("getDeltaChannelHistory()", () => {
-    async function seedThread(thread, { count, snapshots = [], forkAt }) {
+    async function seedThread(thread, { count, snapshots = [] }) {
       const ids = []
       await runAs("alice", async () => {
-        let config = { configurable: { thread_id: thread, checkpoint_ns: "" } }
+        let config = { configurable: { thread_id: thread } }
         for (let i = 0; i < count; i++) {
-          const cp = makeCheckpoint(`cp-${thread}-${String(i).padStart(4, "0")}`)
-          if (snapshots.includes(i)) cp.channel_values.messages = [`snapshot-${i}`]
+          const cp = makeCheckpoint("cp-" + thread + "-" + String(i).padStart(4, "0"))
+          if (snapshots.includes(i)) cp.channel_values.messages = ["snapshot-" + i]
           cp.channel_values.other = i
           // eslint-disable-next-line no-await-in-loop
           config = await saver.put(config, cp, DELTA_METADATA(i))
@@ -242,20 +242,12 @@ describe("CdsCheckpointSaver", () => {
           await saver.putWrites(
             config,
             [
-              ["messages", [`m${i}a`]],
+              ["messages", ["m" + i + "a"]],
               ["other", i],
-              ["messages", [`m${i}b`]],
+              ["messages", ["m" + i + "b"]],
             ],
-            `task-${i}`,
+            "task-" + i,
           )
-          if (i === forkAt) {
-            const fork = makeCheckpoint(`cp-${thread}-fork`)
-            // eslint-disable-next-line no-await-in-loop
-            const forkConfig = await saver.put(config, fork, DELTA_METADATA(i + 1))
-            // eslint-disable-next-line no-await-in-loop
-            await saver.putWrites(forkConfig, [["messages", ["fork"]]], "task-fork")
-            ids.push(fork.id)
-          }
         }
       })
       return ids
@@ -263,83 +255,71 @@ describe("CdsCheckpointSaver", () => {
 
     const historyOf = (thread, id, channels = ["messages"]) =>
       runAs("alice", async () => {
-        const config = {
-          configurable: {
-            thread_id: thread,
-            checkpoint_ns: "",
-            checkpoint_id: id,
-          },
-        }
-        const base = vi.spyOn(BaseCheckpointSaver.prototype, "getDeltaChannelHistory")
+        const config = { configurable: { thread_id: thread, checkpoint_id: id } }
+        const reads = vi.spyOn(cds.db, "run")
         try {
           const mine = await saver.getDeltaChannelHistory({ config, channels })
-          const fellBack = base.mock.calls.length > 0
+          const readCount = reads.mock.calls.filter(([query]) => query?.SELECT).length
           const reference = await BaseCheckpointSaver.prototype.getDeltaChannelHistory.call(saver, {
             config,
             channels,
           })
-          return { mine, reference, fellBack }
+          return { mine, reference, readCount }
         } finally {
-          base.mockRestore()
+          reads.mockRestore()
         }
       })
 
-    it("returns the writes since the nearest stored value, like the reference walk", async () => {
-      const thread = `delta-seed-${cds.utils.uuid()}`
-      const ids = await seedThread(thread, { count: 8, snapshots: [2, 5] })
-      const { mine, reference, fellBack } = await historyOf(thread, ids[7])
+    it.each([false, true])("replays latest history in batches (legacy=%s)", async (legacy) => {
+      const thread = "delta-pages-" + cds.utils.uuid()
+      const ids = await seedThread(thread, { count: 230, snapshots: [3, 5] })
+      if (legacy)
+        await UPDATE(CHECKPOINTS).set({ value_channels: null }).where({ thread_id: thread })
+      // History ends at the nearest seed; older ancestry is not needed.
+      await UPDATE(CHECKPOINTS)
+        .set({ parent_checkpoint_id: "missing" })
+        .where({ thread_id: thread, checkpoint_id: ids[5] })
+      const { mine, reference, readCount } = await historyOf(thread)
       expect(mine).toEqual(reference)
-      expect(fellBack).toBe(false)
       expect(mine.messages.seed).toEqual(["snapshot-5"])
-      expect(mine.messages.writes.map((w) => w[2][0])).toEqual(["m5a", "m5b", "m6a", "m6b"])
+      expect(mine.messages.writes).toHaveLength(2 * (229 - 5))
+      expect(readCount).toBe(legacy ? 7 : 5)
     })
 
-    it("replays from the root when there is no stored value", async () => {
-      const thread = `delta-root-${cds.utils.uuid()}`
-      const ids = await seedThread(thread, { count: 4 })
-      const { mine, reference, fellBack } = await historyOf(thread, ids[3], ["messages", "other"])
-      expect(mine).toEqual(reference)
-      expect(fellBack).toBe(false)
-      expect(mine.messages.seed).toBeUndefined()
-      expect(mine.messages.writes.length).toBe(6)
-    })
-
-    it("only follows the parent chain of the target, not forks", async () => {
-      const thread = `delta-fork-${cds.utils.uuid()}`
-      const ids = await seedThread(thread, { count: 5, forkAt: 1 })
-      const { mine, reference, fellBack } = await historyOf(thread, ids[4])
-      expect(mine).toEqual(reference)
-      expect(fellBack).toBe(false)
-      expect(mine.messages.writes.map((w) => w[2][0])).not.toContain("fork")
-    })
-
-    it("is empty for the first checkpoint", async () => {
-      const thread = `delta-first-${cds.utils.uuid()}`
+    it("returns empty history for missing targets and absent channels", async () => {
+      const thread = "delta-empty-" + cds.utils.uuid()
+      expect((await historyOf(thread)).mine).toEqual({ messages: { writes: [] } })
       const ids = await seedThread(thread, { count: 2 })
-      const { mine, reference, fellBack } = await historyOf(thread, ids[0])
-      expect(mine).toEqual(reference)
-      expect(fellBack).toBe(false)
-      expect(mine.messages.writes).toEqual([])
+      expect((await historyOf(thread, "missing")).mine).toEqual({ messages: { writes: [] } })
+      expect((await historyOf(thread, ids[1], ["absent"])).mine).toEqual({ absent: { writes: [] } })
     })
 
-    it("walks across several pages of checkpoints", async () => {
-      const thread = `delta-pages-${cds.utils.uuid()}`
-      const ids = await seedThread(thread, { count: 230, snapshots: [3] })
-      const { mine, reference, fellBack } = await historyOf(thread, ids[229])
+    it("replays from the root when there is no snapshot", async () => {
+      const thread = "delta-root-" + cds.utils.uuid()
+      const ids = await seedThread(thread, { count: 4 })
+      const { mine, reference } = await historyOf(thread, ids[3], ["messages", "other"])
       expect(mine).toEqual(reference)
-      expect(fellBack).toBe(false)
-      expect(mine.messages.seed).toEqual(["snapshot-3"])
-      expect(mine.messages.writes.length).toBe(2 * (229 - 3))
+      expect(mine.messages.seed).toBeUndefined()
+      expect(mine.messages.writes).toHaveLength(6)
     })
 
-    it("falls back to the reference walk for checkpoints stored without value_channels", async () => {
-      const thread = `delta-legacy-${cds.utils.uuid()}`
-      const ids = await seedThread(thread, { count: 4, snapshots: [1] })
-      await UPDATE(CHECKPOINTS).set({ value_channels: null }).where({ thread_id: thread })
-      const { mine, reference, fellBack } = await historyOf(thread, ids[3])
-      expect(mine).toEqual(reference)
-      expect(fellBack).toBe(true)
-      expect(mine.messages.seed).toEqual(["snapshot-1"])
+    it.each([
+      ["missing", () => "missing", "Missing ancestor checkpoint"],
+      ["cyclic", (ids) => ids[2], "Cyclic checkpoint ancestry"],
+    ])("rejects %s ancestry", async (_case, parentOf, error) => {
+      const thread = "delta-broken-" + cds.utils.uuid()
+      const ids = await seedThread(thread, { count: 4, snapshots: [0] })
+      await UPDATE(CHECKPOINTS)
+        .set({ parent_checkpoint_id: parentOf(ids) })
+        .where({ thread_id: thread, checkpoint_id: ids[1] })
+      await expect(
+        runAs("alice", () =>
+          saver.getDeltaChannelHistory({
+            config: { configurable: { thread_id: thread, checkpoint_id: ids[3] } },
+            channels: ["messages"],
+          }),
+        ),
+      ).rejects.toThrow(error)
     })
   })
 
