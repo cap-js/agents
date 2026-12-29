@@ -309,23 +309,19 @@ class GraphExecutor {
       clearTimeout(timeoutHandle)
     }
 
-    // Recover the fully-reduced state from the checkpoint. The streamed updates only
-    // carry per-node message deltas, so channel_values is the authoritative source for
+    // Recover the fully-reduced state through the graph. The streamed updates only
+    // carry per-node message deltas, so graph.getState() is the authoritative source for
     // the complete message list (required by the file-I/O scan below and outputMapper).
     // The __interrupt__ captured from the updates stream is preserved — it is an
-    // ephemeral signal that may already be cleared from channel_values.
+    // ephemeral signal that may already be cleared from the graph state.
     if (this._graph?.checkpointer) {
-      try {
-        const values = await readGraphState(this._graph, config.configurable?.thread_id)
-        if (values) {
-          const interrupt = finalState?.__interrupt__
-          finalState = {
-            ...values,
-            ...(interrupt !== undefined && { __interrupt__: interrupt }),
-          }
+      const values = await readGraphState(this._graph, config.configurable?.thread_id)
+      if (values) {
+        const interrupt = finalState?.__interrupt__
+        finalState = {
+          ...values,
+          ...(interrupt !== undefined && { __interrupt__: interrupt }),
         }
-      } catch {
-        /* best-effort */
       }
     }
 
@@ -343,7 +339,6 @@ class GraphExecutor {
         contextId,
         serviceName,
         reason,
-        checkpointer: this._graph?.checkpointer,
         graph: this._graph,
         getModel: () => this._srv.send("buildModel"),
       }),

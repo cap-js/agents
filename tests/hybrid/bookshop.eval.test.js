@@ -439,14 +439,9 @@ describe.concurrent("timeout summary", () => {
       contextId: "timeout-summary-eval",
       serviceName: "CatalogService",
       reason: "timeOut",
-      checkpointer: {
-        getTuple: async () => ({
-          checkpoint: {
-            channel_values: {
-              messages: messageHistory,
-            },
-          },
-        }),
+      graph: {
+        checkpointer: {},
+        getState: async () => ({ values: { messages: messageHistory } }),
       },
       getModel: () => agent.send("buildModel"),
     })

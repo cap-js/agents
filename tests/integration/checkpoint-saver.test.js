@@ -368,6 +368,21 @@ describe("CdsCheckpointSaver", () => {
       expect(channels).toEqual(["__interrupt__"])
     })
 
+    it("rejects a malformed checkpoint id when classifying input writes", async () => {
+      const fresh = new CdsCheckpointSaver()
+      const thread = `w-invalid-${cds.utils.uuid()}`
+      await runAs("alice", async () => {
+        const base = { configurable: { thread_id: thread, checkpoint_ns: "" } }
+        await fresh.put(base, makeCheckpoint("not-a-uuid"), { step: 0, source: "loop" })
+        const config = {
+          configurable: { ...base.configurable, checkpoint_id: "not-a-uuid" },
+        }
+
+        await expect(fresh.putWrites(config, [regular, special], "task-1")).rejects.toThrow()
+        expect(await SELECT.from(WRITES).where({ thread_id: thread })).toEqual([])
+      })
+    })
+
     it("persists all writes of a graph with delta channels", async () => {
       const channels = await store(
         new CdsCheckpointSaver(),
