@@ -53,6 +53,14 @@ directly on `llm`; `maxTokens` and `max_tokens` map to Gemini's `maxOutputTokens
 This provider uses API keys; Gemini CLI OAuth and Vertex AI authentication are
 separate from the native Gemini API.
 
+## Task execution deadlines
+
+Task execution deadlines respect the quota configuration. Setting agents.quotas
+to false disables the task deadline. With quotas enabled,
+agents.quotas.maxExecutionTimePerTask uses the configured positive duration
+(default five minutes); false or zero disables this deadline specifically.
+External cancellation and model/network timeouts remain separate.
+
 ## Support, Feedback, Contributing
 
 This project is open to feature requests/suggestions, bug reports etc. via [GitHub issues](https://github.com/cap-js/agents/issues). Contribution and feedback are encouraged and always welcome. For more information about how to contribute, the project structure, as well as additional contribution information, see our [Contribution Guidelines](CONTRIBUTING.md).
