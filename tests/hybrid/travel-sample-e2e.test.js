@@ -61,28 +61,40 @@ async function collectToolCallsFromCheckpoints(threadId) {
   // Use BaseCheckpointSaver's serde to deserialize checkpoint data
   const saver = new (class extends BaseCheckpointSaver {})()
   const serde = saver.serde
-
-  const rows = await SELECT.from("cap.agent.Checkpoints").where({ thread_id: threadId })
-  const tools = new Set()
-
-  for (const row of rows) {
-    let checkpoint
+  const load = async (payload) => {
     try {
-      checkpoint = await serde.loadsTyped("json", row.checkpoint)
+      return await serde.loadsTyped("json", payload)
     } catch {
-      continue
+      return undefined
     }
-    const messages = checkpoint?.channel_values?.messages || []
-    for (const msg of messages) {
+  }
+
+  const tools = new Set()
+  const collect = (msgs) => {
+    for (const msg of [msgs].flat()) {
       const calls = msg?.tool_calls || msg?.kwargs?.tool_calls
-      if (Array.isArray(calls)) {
-        for (const tc of calls) {
-          const name = tc?.name || tc?.function?.name
-          if (name) tools.add(name)
-        }
+      if (!Array.isArray(calls)) continue
+      for (const tc of calls) {
+        const name = tc?.name || tc?.function?.name
+        if (name) tools.add(name)
       }
     }
   }
+
+  // Plain channels keep the full message list in the checkpoint snapshot.
+  const rows = await SELECT.from("cap.agent.Checkpoints")
+    .columns("checkpoint")
+    .where({ thread_id: threadId })
+  for (const row of rows) {
+    const messages = (await load(row.checkpoint))?.channel_values?.messages
+    if (Array.isArray(messages)) collect(messages)
+  }
+
+  // DeltaChannel messages (deepagents) are only persisted as per-step writes.
+  const writes = await SELECT.from("cap.agent.CheckpointWrites")
+    .columns("value")
+    .where({ thread_id: threadId, channel: "messages" })
+  for (const w of writes) collect(await load(w.value))
 
   return tools
 }
