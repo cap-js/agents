@@ -72,6 +72,7 @@ entity Checkpoints : managed {
                                on parent.checkpoint_id = parent_checkpoint_id;
       checkpoint           : LargeString;
       metadata             : LargeString;
+      value_channels       : String;
       writes               : Composition of many CheckpointWrites
                                on  writes.thread_id     = thread_id
                                and writes.checkpoint_ns = checkpoint_ns
@@ -90,6 +91,8 @@ entity CheckpointWrites {
       task          : Association to one Tasks
                         on task.taskId = task_id;
   key idx           : Integer;
+      /** LangGraph task path to identify position in graph */
+      task_path     : String default '';
       channel       : String;
       value         : LargeString;
 }

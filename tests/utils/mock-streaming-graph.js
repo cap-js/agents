@@ -10,6 +10,7 @@ export function createMockGraph(run, checkpointer = {}) {
       const { __interrupt__, ...values } = await run(input, config)
       state = values
       yield ["updates", { test: values }]
+      yield ["values", values]
       if (__interrupt__ !== undefined) yield ["updates", { __interrupt__ }]
     },
   }

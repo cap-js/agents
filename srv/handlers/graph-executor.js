@@ -184,7 +184,7 @@ class GraphExecutor {
   }
 
   /**
-   * Drive the graph with graph.stream() in "messages"+"updates" mode, publishing
+   * Drive the graph with graph.stream() in "messages"+"updates"+"values" mode, publishing
    * per-token artifact-update SSE events as LLM tokens arrive.
    */
   async _streamWithPublish(graph, input, config, eventBus, taskId, contextId, signal) {
@@ -196,6 +196,7 @@ class GraphExecutor {
 
     let tokenCount = 0
     let finalState = null
+    let interrupt
     // Track the current turn (langchain message id). Each new turn opens a fresh
     // bubble on the client via `append:false`; subsequent tokens of the same turn
     // are `append:true` (accumulate). Anthropic-style turns can stream a text
@@ -212,7 +213,7 @@ class GraphExecutor {
     try {
       const streamConfig = {
         ...config,
-        streamMode: ["messages", "updates"],
+        streamMode: ["messages", "updates", "values"],
         signal: combinedSignal,
       }
 
@@ -285,13 +286,17 @@ class GraphExecutor {
           // NOT the accumulated conversation. Spreading these would leave finalState
           // with only the last node's single message, losing earlier turns (e.g. the
           // AIMessage carrying an emit_file_part tool_call and its ToolMessage result).
-          // We therefore only lift the ephemeral __interrupt__ signal here (HITL) and
-          // recover the full, reduced message list from the checkpoint after the stream.
+          // We therefore only lift the ephemeral __interrupt__ signal here (HITL); the full,
+          // reduced state comes from the values stream.
           if (payload && typeof payload === "object" && !Array.isArray(payload)) {
             if (payload.__interrupt__ !== undefined) {
-              finalState = { ...finalState, __interrupt__: payload.__interrupt__ }
+              interrupt = payload.__interrupt__
             }
           }
+        } else if (mode === "values") {
+          // The full state after each step, kept in memory: no read of the checkpoint needed.
+          // An interrupt comes as an extra chunk with only __interrupt__ — not the state.
+          if (payload?.__interrupt__ === undefined) finalState = payload
         }
       }
     } catch (err) {
@@ -308,35 +313,8 @@ class GraphExecutor {
       clearTimeout(timeoutHandle)
     }
 
-    // Recover the fully-reduced state from the checkpoint. The streamed updates only
-    // carry per-node message deltas, so channel_values is the authoritative source for
-    // the complete message list (required by the file-I/O scan below and outputMapper).
-    // The __interrupt__ captured from the updates stream is preserved — it is an
-    // ephemeral signal that may already be cleared from channel_values.
-    if (this._graph?.checkpointer) {
-      try {
-        const thread_id = config.configurable?.thread_id
-        let cp = await this._graph.checkpointer.getTuple({ configurable: { thread_id } })
-        if (!cp?.checkpoint?.channel_values && this._graph.checkpointer.latestNamespace) {
-          const ns = await this._graph.checkpointer.latestNamespace(thread_id)
-          if (ns) {
-            cp = await this._graph.checkpointer.getTuple({
-              configurable: { thread_id, checkpoint_ns: ns },
-            })
-          }
-        }
-        const channelValues = cp?.checkpoint?.channel_values
-        if (channelValues) {
-          const interrupt = finalState?.__interrupt__
-          finalState = {
-            ...channelValues,
-            ...(interrupt !== undefined && { __interrupt__: interrupt }),
-          }
-        }
-      } catch {
-        /* best-effort */
-      }
-    }
+    // __interrupt__ is an ephemeral signal of the updates stream, not part of the values
+    if (interrupt !== undefined) finalState = { ...finalState, __interrupt__: interrupt }
 
     return { state: finalState, tokenCount }
   }
@@ -352,7 +330,7 @@ class GraphExecutor {
         contextId,
         serviceName,
         reason,
-        checkpointer: this._graph?.checkpointer,
+        graph: this._graph,
         getModel: () => this._srv.send("buildModel"),
       }),
     )

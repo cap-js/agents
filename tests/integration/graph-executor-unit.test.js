@@ -69,16 +69,14 @@ describe("summarizePartialWork", () => {
       contextId: "summary-context",
       serviceName: "TestService",
       reason: "timeOut",
-      approval: true,
-      checkpointer: {
-        getTuple: async () => ({
-          checkpoint: {
-            channel_values: {
-              messages: [
-                { _getType: () => "human", content: "Which books are on offer?" },
-                { _getType: () => "ai", content: "I am checking the catalog." },
-              ],
-            },
+      graph: {
+        checkpointer: {},
+        getState: async () => ({
+          values: {
+            messages: [
+              { _getType: () => "human", content: "Which books are on offer?" },
+              { _getType: () => "ai", content: "I am checking the catalog." },
+            ],
           },
         }),
       },
@@ -97,15 +95,45 @@ describe("summarizePartialWork", () => {
     expect(summary).toBe("Catalog checked. Continue running or stop?")
   })
 
+  it.each([
+    [
+      "fails",
+      async () => {
+        throw new Error("State reconstruction failed")
+      },
+    ],
+    ["is empty", async () => ({ values: {} })],
+  ])("uses translated fallback when graph state %s", async (_case, getState) => {
+    const checkpointer = {
+      getTuple: vi.fn().mockResolvedValue({
+        checkpoint: { channel_values: { messages: [{ content: "Raw checkpoint message" }] } },
+      }),
+    }
+    const getModel = vi.fn()
+    const summary = await summarizePartialWork({
+      contextId: "summary-context",
+      serviceName: "TestService",
+      reason: "timeOut",
+      graph: { checkpointer, getState },
+      getModel,
+    })
+
+    expect(summary).toBe(cds.i18n.messages.at("AGENT_SUMMARY_TIMEOUT_FALLBACK"))
+    expect(checkpointer.getTuple).not.toHaveBeenCalled()
+    expect(getModel).not.toHaveBeenCalled()
+  })
+
   it("uses translated timeout fallback", async () => {
+    const getModel = vi.fn()
     const fallback = await summarizePartialWork({
       contextId: "summary-fallback",
       serviceName: "TestService",
       reason: "timeOut",
-      approval: true,
+      getModel,
     })
 
     expect(fallback).toBe(cds.i18n.messages.at("AGENT_SUMMARY_TIMEOUT_FALLBACK"))
+    expect(getModel).not.toHaveBeenCalled()
   })
 })
 

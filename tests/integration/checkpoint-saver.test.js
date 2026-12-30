@@ -1,5 +1,12 @@
 import cds from "@sap/cds"
 cds.test(import.meta.dirname + "/../projects/bookshop")
+import { BaseCheckpointSaver, uuid5 } from "@langchain/langgraph-checkpoint"
+import { DeltaValue, END, START, StateGraph, StateSchema } from "@langchain/langgraph"
+import { createAgent } from "langchain"
+import { tool } from "@langchain/core/tools"
+import { BaseChatModel } from "@langchain/core/language_models/chat_models"
+import { AIMessage } from "@langchain/core/messages"
+import { z } from "zod"
 import { CdsCheckpointSaver } from "../../lib/protocol/persistence/checkpoint-saver.js"
 
 const CHECKPOINTS = "cap.agent.Checkpoints"
@@ -25,15 +32,48 @@ async function seedCheckpoints(userId, threadId, count) {
   const saver = new CdsCheckpointSaver()
   const ids = []
   await runAs(userId, async () => {
-    let config = { configurable: { thread_id: threadId, checkpoint_ns: "" } }
+    const config = { configurable: { thread_id: threadId, checkpoint_ns: "" } }
+    await saver.getTuple(config)
     for (let i = 0; i < count; i++) {
       const cp = makeCheckpoint(`cp-${userId}-${threadId}-${String(i).padStart(3, "0")}`)
       // eslint-disable-next-line no-await-in-loop
-      config = await saver.put(config, cp, { step: i, source: "loop" })
+      await saver.put(config, cp, { step: i, source: "loop" })
+      config.configurable.checkpoint_id = cp.id
       ids.push(cp.id)
     }
   })
   return ids
+}
+
+const DELTA_METADATA = (step) => ({
+  step,
+  source: "loop",
+  delta_writes_versioned: true,
+  counters_since_delta_snapshot: { messages: [step, step] },
+})
+
+class TwoToolCallsModel extends BaseChatModel {
+  _llmType() {
+    return "two-tool-calls"
+  }
+  bindTools() {
+    return this
+  }
+  async _generate(messages) {
+    const lastHuman = messages.map((m) => m.type).lastIndexOf("human")
+    const answered = messages.slice(lastHuman).some((m) => m.type === "tool")
+    const message = answered
+      ? new AIMessage("done")
+      : new AIMessage({
+          content: "",
+          tool_calls: ["a", "b"].map((q) => ({
+            id: `call-${cds.utils.uuid()}`,
+            name: "lookup",
+            args: { q },
+          })),
+        })
+    return { generations: [{ message, text: "" }] }
+  }
 }
 
 describe("CdsCheckpointSaver", () => {
@@ -46,7 +86,9 @@ describe("CdsCheckpointSaver", () => {
 
       const results = []
       await runAs("alice", async () => {
-        for await (const t of saver.list({ configurable: { thread_id: thread } })) {
+        for await (const t of saver.list({
+          configurable: { thread_id: thread },
+        })) {
           results.push(t)
         }
       })
@@ -101,7 +143,9 @@ describe("CdsCheckpointSaver", () => {
 
       const results = []
       await runAs("bob", async () => {
-        for await (const t of saver.list({ configurable: { thread_id: thread } })) {
+        for await (const t of saver.list({
+          configurable: { thread_id: thread },
+        })) {
           results.push(t)
         }
       })
@@ -115,7 +159,9 @@ describe("CdsCheckpointSaver", () => {
 
       const results = []
       await runAs("alice", async () => {
-        for await (const t of saver.list({ configurable: { thread_id: thread } })) {
+        for await (const t of saver.list({
+          configurable: { thread_id: thread },
+        })) {
           results.push(t)
         }
       })
@@ -135,7 +181,9 @@ describe("CdsCheckpointSaver", () => {
 
       let count = 0
       await runAs("alice", async () => {
-        for await (const _ of saver.list({ configurable: { thread_id: thread } })) {
+        for await (const _ of saver.list({
+          configurable: { thread_id: thread },
+        })) {
           count++
         }
       })
@@ -155,7 +203,10 @@ describe("CdsCheckpointSaver", () => {
 
       // Alice's checkpoints are gone
       const aliceRows = await runAs("alice", () =>
-        SELECT.from(CHECKPOINTS).where({ thread_id: thread, createdBy: "alice" }),
+        SELECT.from(CHECKPOINTS).where({
+          thread_id: thread,
+          createdBy: "alice",
+        }),
       )
       expect(aliceRows.length).toBe(0)
 
@@ -174,6 +225,245 @@ describe("CdsCheckpointSaver", () => {
 
       const writeRows = await SELECT.from(WRITES).where({ thread_id: thread })
       expect(writeRows.length).toBe(0)
+    })
+  })
+
+  describe("getDeltaChannelHistory()", () => {
+    async function seedThread(thread, { count, snapshots = [] }) {
+      const ids = []
+      await runAs("alice", async () => {
+        const config = { configurable: { thread_id: thread } }
+        await saver.getTuple(config)
+        for (let i = 0; i < count; i++) {
+          const cp = makeCheckpoint("cp-" + thread + "-" + String(i).padStart(4, "0"))
+          if (snapshots.includes(i)) cp.channel_values.messages = ["snapshot-" + i]
+          cp.channel_values.other = i
+          // eslint-disable-next-line no-await-in-loop
+          await saver.put(config, cp, DELTA_METADATA(i))
+          config.configurable.checkpoint_id = cp.id
+          ids.push(cp.id)
+          // eslint-disable-next-line no-await-in-loop
+          await saver.putWrites(
+            config,
+            [
+              ["messages", ["m" + i + "a"]],
+              ["other", i],
+              ["messages", ["m" + i + "b"]],
+            ],
+            "task-" + i,
+          )
+        }
+      })
+      return ids
+    }
+
+    const historyOf = (thread, id, channels = ["messages"]) =>
+      runAs("alice", async () => {
+        const config = { configurable: { thread_id: thread, checkpoint_id: id } }
+        const reads = vi.spyOn(cds.db, "run")
+        try {
+          const mine = await saver.getDeltaChannelHistory({ config, channels })
+          const readCount = reads.mock.calls.filter(([query]) => query?.SELECT).length
+          const reference = await BaseCheckpointSaver.prototype.getDeltaChannelHistory.call(saver, {
+            config,
+            channels,
+          })
+          return { mine, reference, readCount }
+        } finally {
+          reads.mockRestore()
+        }
+      })
+
+    it.each([false, true])("replays latest history in batches (legacy=%s)", async (legacy) => {
+      const thread = "delta-pages-" + cds.utils.uuid()
+      const ids = await seedThread(thread, { count: 230, snapshots: [3, 5] })
+      if (legacy)
+        await UPDATE(CHECKPOINTS).set({ value_channels: null }).where({ thread_id: thread })
+      // History ends at the nearest seed; older ancestry is not needed.
+      await UPDATE(CHECKPOINTS)
+        .set({ parent_checkpoint_id: "missing" })
+        .where({ thread_id: thread, checkpoint_id: ids[5] })
+      const { mine, reference, readCount } = await historyOf(thread)
+      expect(mine).toEqual(reference)
+      expect(mine.messages.seed).toEqual(["snapshot-5"])
+      expect(mine.messages.writes).toHaveLength(2 * (229 - 5))
+      expect(readCount).toBe(legacy ? 7 : 5)
+    })
+
+    it("returns empty history for missing targets and absent channels", async () => {
+      const thread = "delta-empty-" + cds.utils.uuid()
+      expect((await historyOf(thread)).mine).toEqual({ messages: { writes: [] } })
+      const ids = await seedThread(thread, { count: 2 })
+      expect((await historyOf(thread, "missing")).mine).toEqual({ messages: { writes: [] } })
+      expect((await historyOf(thread, ids[1], ["absent"])).mine).toEqual({ absent: { writes: [] } })
+    })
+
+    it("replays from the root when there is no snapshot", async () => {
+      const thread = "delta-root-" + cds.utils.uuid()
+      const ids = await seedThread(thread, { count: 4 })
+      const { mine, reference } = await historyOf(thread, ids[3], ["messages", "other"])
+      expect(mine).toEqual(reference)
+      expect(mine.messages.seed).toBeUndefined()
+      expect(mine.messages.writes).toHaveLength(6)
+    })
+
+    it.each([["cyclic", (ids) => ids[2], "Cyclic checkpoint ancestry"]])(
+      "rejects %s ancestry",
+      async (_case, parentOf, error) => {
+        const thread = "delta-broken-" + cds.utils.uuid()
+        const ids = await seedThread(thread, { count: 4, snapshots: [0] })
+        await UPDATE(CHECKPOINTS)
+          .set({ parent_checkpoint_id: parentOf(ids) })
+          .where({ thread_id: thread, checkpoint_id: ids[1] })
+        await expect(
+          runAs("alice", () =>
+            saver.getDeltaChannelHistory({
+              config: { configurable: { thread_id: thread, checkpoint_id: ids[3] } },
+              channels: ["messages"],
+            }),
+          ),
+        ).rejects.toThrow(error)
+      },
+    )
+  })
+
+  describe("putWrites()", () => {
+    it("reconstructs parallel delta-channel writes in the same order as live execution", async () => {
+      const State = new StateSchema({
+        history: new DeltaValue(
+          z.array(z.string()).default(() => []),
+          {
+            inputSchema: z.string(),
+            reducer: (current, writes) => [...current, ...writes],
+          },
+        ),
+      })
+      const graph = new StateGraph(State)
+        .addNode("a", () => ({ history: "a" }))
+        .addNode("b", () => ({ history: "b" }))
+        .addEdge(START, "a")
+        .addEdge(START, "b")
+        .addEdge("a", END)
+        .addEdge("b", END)
+        .compile({ checkpointer: new CdsCheckpointSaver() })
+      await runAs("alice", async () => {
+        const config = { configurable: { thread_id: "delta-parallel-" + cds.utils.uuid() } }
+        const live = await graph.invoke({}, config)
+        expect(live.history).toEqual(["a", "b"])
+        expect((await graph.getState(config)).values.history).toEqual(live.history)
+      })
+    })
+
+    const special = ["__interrupt__", [{ value: "approve?" }]]
+    const regular = ["messages", ["hi"]]
+
+    async function store(fresh, thread, metadata, { taskId = "task-1", beforePut = true } = {}) {
+      const cpId = cds.utils.uuid() // LangGraph's checkpoint ids are uuids
+      if (typeof taskId === "function") taskId = taskId(cpId)
+      return runAs("alice", async () => {
+        const base = { configurable: { thread_id: thread, checkpoint_ns: "" } }
+        await fresh.getTuple(base)
+        if (beforePut) await fresh.put(base, makeCheckpoint(cpId), metadata)
+        const config = {
+          configurable: { ...base.configurable, checkpoint_id: cpId },
+        }
+        await fresh.putWrites(config, [regular, special], taskId)
+        return (await SELECT.from(WRITES).where({ thread_id: thread })).map((r) => r.channel).sort()
+      })
+    }
+
+    it("persists only special writes of a graph without delta channels", async () => {
+      const channels = await store(new CdsCheckpointSaver(), `w-plain-${cds.utils.uuid()}`, {
+        step: 0,
+        source: "loop",
+      })
+      expect(channels).toEqual(["__interrupt__"])
+    })
+
+    it("rejects a malformed checkpoint id when classifying input writes", async () => {
+      const fresh = new CdsCheckpointSaver()
+      const thread = `w-invalid-${cds.utils.uuid()}`
+      await runAs("alice", async () => {
+        const base = { configurable: { thread_id: thread, checkpoint_ns: "" } }
+        await fresh.getTuple(base)
+        await fresh.put(base, makeCheckpoint("not-a-uuid"), { step: 0, source: "loop" })
+        const config = {
+          configurable: { ...base.configurable, checkpoint_id: "not-a-uuid" },
+        }
+
+        await expect(fresh.putWrites(config, [regular, special], "task-1")).rejects.toThrow()
+        expect(await SELECT.from(WRITES).where({ thread_id: thread })).toEqual([])
+      })
+    })
+
+    it("persists all writes of a graph with delta channels", async () => {
+      const channels = await store(
+        new CdsCheckpointSaver(),
+        `w-delta-${cds.utils.uuid()}`,
+        DELTA_METADATA(0),
+      )
+      expect(channels).toEqual(["__interrupt__", "messages"])
+    })
+
+    it("persists all writes of a namespace it has not seen yet", async () => {
+      const channels = await store(
+        new CdsCheckpointSaver(),
+        `w-unknown-${cds.utils.uuid()}`,
+        null,
+        {
+          beforePut: false,
+        },
+      )
+      expect(channels).toEqual(["__interrupt__", "messages"])
+    })
+
+    it("persists all writes to a loaded plain checkpoint, which a delta graph may resume", async () => {
+      const thread = `w-loaded-${cds.utils.uuid()}`
+      await store(new CdsCheckpointSaver(), thread, { step: 0, source: "loop" })
+      const channels = await store(new CdsCheckpointSaver(), thread, null, { beforePut: false })
+      expect(channels).toEqual(["__interrupt__", "__interrupt__", "messages"])
+    })
+
+    it("persists all writes of a plain graph for the writes of a Command or the graph input", async () => {
+      const thread = `w-input-${cds.utils.uuid()}`
+      const plain = { step: 0, source: "loop" }
+      const command = await store(new CdsCheckpointSaver(), thread, plain, {
+        taskId: "00000000-0000-0000-0000-000000000000",
+      })
+      expect(command).toEqual(["__interrupt__", "messages"])
+      const thread2 = `w-input2-${cds.utils.uuid()}`
+      const input = await store(new CdsCheckpointSaver(), thread2, plain, {
+        taskId: (cpId) => uuid5("__input__", cpId),
+      })
+      expect(input).toEqual(["__interrupt__", "messages"])
+    })
+
+    it("persists no regular writes of a plain agent, on a new thread and on the next turn", async () => {
+      const lookup = tool(async ({ q }) => `result ${q}`, {
+        name: "lookup",
+        description: "lookup",
+        schema: z.object({ q: z.string() }),
+      })
+      const agent = createAgent({
+        model: new TwoToolCallsModel({}),
+        tools: [lookup],
+        checkpointer: new CdsCheckpointSaver(),
+      })
+      const thread = `w-agent-${cds.utils.uuid()}`
+      await runAs("alice", async () => {
+        for (const turn of [1, 2]) {
+          // eslint-disable-next-line no-await-in-loop
+          await agent.invoke(
+            { messages: [{ role: "user", content: `turn ${turn}` }] },
+            { configurable: { thread_id: thread } },
+          )
+          // eslint-disable-next-line no-await-in-loop
+          const rows = await SELECT.from(WRITES)
+            .columns("channel", "idx")
+            .where({ thread_id: thread })
+          expect(rows.filter((r) => r.idx >= 0)).toEqual([])
+        }
+      })
     })
   })
 })

@@ -4,6 +4,16 @@
 - The format is based on [Keep a Changelog](https://keepachangelog.com/).
 - This project adheres to [Semantic Versioning](https://semver.org/).
 
+## Unreleased
+
+## Changed
+
+- The config `cds.agents.persistAllCheckpointWrites` is obsolete: the checkpoint saver persists all checkpoint writes for graphs with delta channels (needed to rebuild them) and only special writes for all others
+
+## Fixed
+
+- Support for deepagents >= 1.17
+
 ## Version 0.9.12 - 2026-12-21
 
 ### Added
