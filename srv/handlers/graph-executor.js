@@ -196,14 +196,20 @@ class GraphExecutor {
    * per-token artifact-update SSE events as LLM tokens arrive.
    */
   async _streamWithPublish(graph, input, config, eventBus, taskId, contextId, signal) {
-    const deadline = cds.env.agents?.quotas === false ? false
-      : (cds.env.agents?.quotas?.maxExecutionTimePerTask ?? "5min")
+    const deadline =
+      cds.env.agents?.quotas === false
+        ? false
+        : (cds.env.agents?.quotas?.maxExecutionTimePerTask ?? "5min")
     const maxExecution = deadline === false || deadline === 0 ? undefined : cds.utils.ms4(deadline)
-    if (maxExecution !== undefined && (!Number.isFinite(maxExecution) || maxExecution <= 0 || maxExecution > 2147483647))
+    if (
+      maxExecution !== undefined &&
+      (!Number.isFinite(maxExecution) || maxExecution <= 0 || maxExecution > 2147483647)
+    )
       throw new Error("Invalid agents.quotas.maxExecutionTimePerTask")
 
     const controller = new AbortController()
-    const timeoutHandle = maxExecution === undefined ? undefined : setTimeout(() => controller.abort(), maxExecution)
+    const timeoutHandle =
+      maxExecution === undefined ? undefined : setTimeout(() => controller.abort(), maxExecution)
     const combinedSignal = signal ? AbortSignal.any([signal, controller.signal]) : controller.signal
 
     let tokenCount = 0
